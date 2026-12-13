@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 import { PassThrough } from 'node:stream';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { createOriginalAssetObjectKey } from '../assets/asset-object-key';
+import { createRenderOutputObjectKey } from '../renders/render-object-key';
 import type { R2Config } from './r2.config';
 import { StorageService } from './storage.service';
 
@@ -24,6 +26,35 @@ function createService(body: PassThrough): StorageService {
   Object.assign(service, { client: { send: async () => ({ Body: body }) } });
   return service;
 }
+
+describe('Đường dẫn R2 khi chỉ có ID', () => {
+  it.each([
+    [createOriginalAssetObjectKey('a'), 'assets/a/original.mp4'],
+    [createRenderOutputObjectKey('r'), 'renders/r/output.mp4'],
+  ])('ưu tiên tệp mới và đọc được tệp cũ cho %s', async (key, suffix) => {
+    const service = new StorageService(config);
+    const size = vi
+      .spyOn(service, 'getObjectSize')
+      .mockResolvedValueOnce(100)
+      .mockResolvedValueOnce(null);
+
+    expect(key).toBe(`video-editor/${suffix}`);
+    await expect(service.resolveObjectKey(key)).resolves.toBe(key);
+    await expect(service.resolveObjectKey(key)).resolves.toBe(`video-editor-demo/${suffix}`);
+    expect(size).toHaveBeenCalledWith(key);
+  });
+
+  it('không đổi đường dẫn nếu gặp lỗi kết nối', async () => {
+    const service = new StorageService(config);
+    vi.spyOn(service, 'getObjectSize').mockRejectedValue(connectionReset());
+
+    await expect(service.resolveObjectKey(createOriginalAssetObjectKey('a'))).rejects.toMatchObject(
+      {
+        code: 'ECONNRESET',
+      },
+    );
+  });
+});
 
 describe('StorageService đọc từ R2', () => {
   it('kết nối bị ngắt sau khi đã đọc xong không làm sập tiến trình', async () => {

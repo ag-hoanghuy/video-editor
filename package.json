@@ -1,5 +1,5 @@
 {
-  "name": "ag-go-video-editor-demo",
+  "name": "ag-go-video-editor",
   "version": "0.1.0",
   "private": true,
   "packageManager": "pnpm@12.6.0",

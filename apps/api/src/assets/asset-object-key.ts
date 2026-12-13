@@ -1,4 +1,4 @@
-const assetObjectPrefix = 'video-editor-demo/assets';
+const assetObjectPrefix = 'video-editor/assets';
 
 export function createOriginalAssetObjectKey(assetId: string, extension = 'mp4'): string {
   return `${assetObjectPrefix}/${assetId}/original.${extension}`;

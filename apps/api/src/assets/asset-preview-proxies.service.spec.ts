@@ -36,7 +36,7 @@ function createAsset(changes: Partial<AssetEntity> = {}): AssetEntity {
     filename: 'clip.mp4',
     contentType: 'video/mp4',
     sizeBytes: String(20_000_000),
-    storageKey: 'video-editor-demo/assets/asset-1/original.mp4',
+    storageKey: 'video-editor/assets/asset-1/original.mp4',
     status: 'ready',
     durationSeconds: 60,
     width: 1920,
@@ -149,11 +149,11 @@ describe('AssetPreviewProxiesService.evaluate', () => {
     expect(context.storage.uploadFile).toHaveBeenCalledWith(
       expect.objectContaining({
         contentType: 'video/mp4',
-        objectKey: 'video-editor-demo/assets/asset-1/proxy.mp4',
+        objectKey: 'video-editor/assets/asset-1/proxy.mp4',
       }),
     );
     expect(context.assets.rows.get('asset-1')?.proxyKey).toBe(
-      'video-editor-demo/assets/asset-1/proxy.mp4',
+      'video-editor/assets/asset-1/proxy.mp4',
     );
     expect(existsSync(dirname(context.outputPaths[0] ?? ''))).toBe(false);
   });
@@ -197,7 +197,7 @@ describe('AssetPreviewProxiesService tạo proxy', () => {
 
     await vi.waitFor(() =>
       expect(context.storage.deleteObject).toHaveBeenCalledWith(
-        'video-editor-demo/assets/asset-1/proxy.mp4',
+        'video-editor/assets/asset-1/proxy.mp4',
       ),
     );
   });
@@ -215,8 +215,8 @@ describe('AssetPreviewProxiesService tạo proxy', () => {
 
     await vi.waitFor(() =>
       expect(context.storage.uploadFile.mock.calls.map(([options]) => options.objectKey)).toEqual([
-        'video-editor-demo/assets/old/proxy.mp4',
-        'video-editor-demo/assets/interrupted/proxy.mp4',
+        'video-editor/assets/old/proxy.mp4',
+        'video-editor/assets/interrupted/proxy.mp4',
       ]),
     );
     expect(context.assets.rows.get('light')?.proxyStatus).toBe('not_needed');

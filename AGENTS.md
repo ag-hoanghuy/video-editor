@@ -1,6 +1,6 @@
 # AGENTS.md
 
-File này định nghĩa các quy tắc chung áp dụng cho toàn bộ quá trình phát triển `ag-go-video-editor-demo`.
+File này định nghĩa các quy tắc chung áp dụng cho toàn bộ quá trình phát triển `ag-go-video-editor`.
 
 Mọi Phase phải tuân thủ các quy tắc dưới đây. Prompt của từng Phase chỉ mô tả mục tiêu và yêu cầu đặc thù, không cần lặp lại các quy tắc trong file này.
 

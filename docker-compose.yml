@@ -1,4 +1,4 @@
-name: ag-go-video-editor-demo
+name: ag-go-video-editor
 
 services:
   postgres:
@@ -16,7 +16,7 @@ services:
       retries: 10
 
   api:
-    image: ag-go-video-editor-demo-api
+    image: ag-go-video-editor-api
     build:
       context: .
       dockerfile: apps/api/Dockerfile
@@ -46,7 +46,7 @@ services:
         condition: service_healthy
 
   web:
-    image: ag-go-video-editor-demo-web
+    image: ag-go-video-editor-web
     build:
       context: .
       dockerfile: apps/web/Dockerfile

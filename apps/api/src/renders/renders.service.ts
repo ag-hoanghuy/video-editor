@@ -52,7 +52,8 @@ export class RendersService {
       const outputPath = join(temporaryDirectory, 'output.mp4');
 
       this.logger.log(`Render ${renderId}: download source from R2`);
-      await this.storageService.downloadObjectToFile(sourceKey, sourcePath);
+      const inputKey = await this.storageService.resolveObjectKey(sourceKey);
+      await this.storageService.downloadObjectToFile(inputKey, sourcePath);
 
       this.logger.log(`Render ${renderId}: probe source duration`);
       const sourceDuration = await this.ffmpegService.probeDuration(sourcePath);
@@ -103,7 +104,8 @@ export class RendersService {
     const outputKey = createRenderOutputObjectKey(renderId);
 
     try {
-      const presignedUrl = await this.storageService.createPresignedGetUrl(outputKey);
+      const playbackKey = await this.storageService.resolveObjectKey(outputKey);
+      const presignedUrl = await this.storageService.createPresignedGetUrl(playbackKey);
 
       return {
         renderId,

@@ -19,7 +19,7 @@ function createAsset(changes: Partial<AssetEntity> = {}): AssetEntity {
     filename: 'clip.mp4',
     contentType: 'video/mp4',
     sizeBytes: '1024',
-    storageKey: 'video-editor-demo/assets/asset-1/original.mp4',
+    storageKey: 'video-editor/assets/asset-1/original.mp4',
     status: 'ready',
     durationSeconds: 4,
     width: 1920,
@@ -81,14 +81,14 @@ describe('AssetThumbnailsService.createThumbnail', () => {
     expect(context.storage.uploadFile).toHaveBeenCalledWith(
       expect.objectContaining({
         contentType: 'image/jpeg',
-        objectKey: 'video-editor-demo/assets/asset-1/thumbnail.jpg',
+        objectKey: 'video-editor/assets/asset-1/thumbnail.jpg',
       }),
     );
     expect(context.assets.update).toHaveBeenCalledWith(
       { id: 'asset-1' },
-      { thumbnailKey: 'video-editor-demo/assets/asset-1/thumbnail.jpg' },
+      { thumbnailKey: 'video-editor/assets/asset-1/thumbnail.jpg' },
     );
-    expect(asset.thumbnailKey).toBe('video-editor-demo/assets/asset-1/thumbnail.jpg');
+    expect(asset.thumbnailKey).toBe('video-editor/assets/asset-1/thumbnail.jpg');
     expect(existsSync(dirname(context.outputPaths[0] ?? ''))).toBe(false);
   });
 
@@ -136,8 +136,8 @@ describe('AssetThumbnailsService.backfillMissingThumbnails', () => {
       expect.objectContaining({ kind: 'video', status: 'ready' }),
     );
     expect(context.storage.uploadFile.mock.calls.map(([options]) => options.objectKey)).toEqual([
-      'video-editor-demo/assets/a/thumbnail.jpg',
-      'video-editor-demo/assets/b/thumbnail.jpg',
+      'video-editor/assets/a/thumbnail.jpg',
+      'video-editor/assets/b/thumbnail.jpg',
     ]);
   });
 });

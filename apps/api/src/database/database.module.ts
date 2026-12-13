@@ -33,7 +33,7 @@ function readDatabaseUrl(configService: ConfigService): string {
           AddAssetPreviewProxy1765450000000,
           CreateProjects1765460000000,
         ],
-        // Demo chạy một instance API nên tự chạy migration lúc khởi động.
+        // Ứng dụng chạy một instance API nên tự chạy migration lúc khởi động.
         migrationsRun: true,
         synchronize: false,
       }),

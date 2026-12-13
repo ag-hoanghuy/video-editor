@@ -43,7 +43,8 @@ export class AssetsService {
 
   async getPlaybackUrl(assetId: string): Promise<GetAssetPlaybackUrlResponse> {
     const objectKey = createOriginalAssetObjectKey(assetId);
-    const presignedUrl = await this.storageService.createPresignedGetUrl(objectKey);
+    const playbackKey = await this.storageService.resolveObjectKey(objectKey);
+    const presignedUrl = await this.storageService.createPresignedGetUrl(playbackKey);
 
     return {
       assetId,

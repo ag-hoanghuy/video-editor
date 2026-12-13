@@ -5,7 +5,7 @@ import { AppProviders } from './providers';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'AG Go Video Editor Demo',
+  title: 'AG Go Video Editor',
   description: 'Trình chỉnh sửa video trực tuyến',
 };
 

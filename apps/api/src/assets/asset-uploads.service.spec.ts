@@ -91,7 +91,7 @@ function setup(
   const ffmpeg = { probeMedia: vi.fn(options.probe ?? (async () => videoProbe)) };
   const thumbnails = {
     createThumbnail: vi.fn(async (asset: AssetEntity) => {
-      asset.thumbnailKey = `video-editor-demo/assets/${asset.id}/thumbnail.jpg`;
+      asset.thumbnailKey = `video-editor/assets/${asset.id}/thumbnail.jpg`;
     }),
   };
   const previewProxies = {
@@ -141,7 +141,7 @@ describe('AssetUploadsService.createSession', () => {
     expect(context.assets.rows.get(session.assetId)).toMatchObject({
       kind: 'video',
       status: 'uploading',
-      storageKey: `video-editor-demo/assets/${session.assetId}/original.mp4`,
+      storageKey: `video-editor/assets/${session.assetId}/original.mp4`,
     });
   });
 
@@ -150,7 +150,7 @@ describe('AssetUploadsService.createSession', () => {
 
     expect(session).toMatchObject({ mode: 'multipart', partSize: 16 * mebibyte, partCount: 22 });
     expect(context.storage.createMultipartUpload).toHaveBeenCalledWith(
-      `video-editor-demo/assets/${session.assetId}/original.mov`,
+      `video-editor/assets/${session.assetId}/original.mov`,
       'video/quicktime',
     );
   });
@@ -212,8 +212,8 @@ describe('AssetUploadsService.complete', () => {
       height: 1080,
       videoCodec: 'h264',
       sizeBytes,
-      contentUrl: `${signedUrl}&key=video-editor-demo/assets/${session.assetId}/original.mov`,
-      thumbnailUrl: `${signedUrl}&key=video-editor-demo/assets/${session.assetId}/thumbnail.jpg`,
+      contentUrl: `${signedUrl}&key=video-editor/assets/${session.assetId}/original.mov`,
+      thumbnailUrl: `${signedUrl}&key=video-editor/assets/${session.assetId}/thumbnail.jpg`,
     });
     expect(context.thumbnails.createThumbnail).toHaveBeenCalledOnce();
     expect(context.previewProxies.evaluate).toHaveBeenCalledOnce();
@@ -299,7 +299,7 @@ describe('AssetUploadsService.complete', () => {
       width: null,
       height: null,
       videoCodec: null,
-      contentUrl: `${signedUrl}&key=video-editor-demo/assets/${session.assetId}/original.mp3`,
+      contentUrl: `${signedUrl}&key=video-editor/assets/${session.assetId}/original.mp3`,
     });
 
     const silent = setup({

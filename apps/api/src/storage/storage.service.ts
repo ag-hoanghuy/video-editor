@@ -273,6 +273,15 @@ export class StorageService {
     }
   }
 
+  // API chỉ nhận UUID nên phải tìm lại các tệp đã tạo trước khi đổi tiền tố R2.
+  async resolveObjectKey(objectKey: string): Promise<string> {
+    if ((await this.getObjectSize(objectKey)) !== null) {
+      return objectKey;
+    }
+
+    return objectKey.replace(/^video-editor\//, 'video-editor-demo/');
+  }
+
   async getObjectSize(objectKey: string): Promise<number | null> {
     try {
       const response = await this.client.send(
