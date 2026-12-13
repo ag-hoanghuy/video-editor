@@ -20,8 +20,6 @@ export interface PremiereExportFile {
   stream: Readable;
 }
 
-export const testedPremiereVersion = '27.0.1 (Premiere Pro 2027)';
-
 function guideText(packageName: string): string {
   return [
     'GÓI DỰNG ADOBE PREMIERE PRO',
@@ -34,18 +32,6 @@ function guideText(packageName: string): string {
     '3. Chọn File > Import (Ctrl+I), chọn tệp',
     `   ${packageName}\\${packageName}.xml`,
     '4. Premiere tạo một sequence cùng tên dự án trong bảng Project; bấm đúp để mở.',
-    '',
-    'LƯU Ý',
-    `- Đã kiểm trên Premiere Pro ${testedPremiereVersion}. Phiên bản khác chưa kiểm.`,
-    `- Giữ nguyên thư mục "${premiereMediaDirectory}" cạnh tệp XML, không đổi tên tệp bên trong.`,
-    '- Chữ được nhập thành lớp chữ sửa được, dùng font Arial.',
-    '- Nhạc nằm ở các track Audio riêng; âm lượng và fade của từng clip nằm trong Audio Levels (đường âm lượng trên clip).',
-    '- Màu nền của dự án là lớp Color Matte tên "Nền" ở track Video dưới cùng.',
-    '- Premiere không nhận hiệu ứng lật từ tệp XML. Clip lật cả ngang lẫn dọc được xuất thành xoay thêm 180°;',
-    '  clip chỉ lật một chiều cần thêm lại hiệu ứng Horizontal Flip hoặc Vertical Flip trong Premiere.',
-    '- Clip đổi tốc độ giữ đúng tốc độ và độ dài, nhưng Premiere đọc tệp XML thì tiếng bị đổi cao độ',
-    '  (nhanh thì giọng cao, chậm thì giọng trầm). Để giữ giọng như trên web: chọn clip, Clip > Speed/Duration,',
-    '  bỏ chọn "Lock pitch and speed".',
     '',
   ].join('\r\n');
 }

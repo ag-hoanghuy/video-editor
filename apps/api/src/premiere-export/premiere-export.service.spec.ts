@@ -1,10 +1,10 @@
 import 'reflect-metadata';
 import { BadRequestException } from '@nestjs/common';
 import type { ProjectResponse, ProjectTimeline } from '@ag-go-video-editor/shared';
-import { inflateRawSync } from 'node:zlib';
 import { Readable } from 'node:stream';
 import type { Repository } from 'typeorm';
 import { describe, expect, it } from 'vitest';
+import { readZip } from '../../test/read-zip';
 import type { AssetEntity } from '../assets/entities/asset.entity';
 import type { FfmpegService, MediaAudioInfo } from '../ffmpeg/ffmpeg.service';
 import { ProjectExportSourcesService } from '../project-export/project-export-sources.service';
@@ -68,38 +68,6 @@ function setup(probe: () => Promise<MediaAudioInfo | null>, assets: AssetEntity[
   return { opened, service };
 }
 
-// Đọc các mục trong ZIP (archiver nén deflate hoặc lưu nguyên) mà không cần thêm thư viện giải nén.
-async function readZip(stream: Readable): Promise<Map<string, Buffer>> {
-  const chunks: Buffer[] = [];
-
-  for await (const chunk of stream) {
-    chunks.push(Buffer.from(chunk as Buffer));
-  }
-
-  const zip = Buffer.concat(chunks);
-  const entries = new Map<string, Buffer>();
-  let offset = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-  const total = zip.readUInt16LE(offset + 10);
-  offset = zip.readUInt32LE(offset + 16);
-
-  for (let index = 0; index < total; index++) {
-    const method = zip.readUInt16LE(offset + 10);
-    const compressedSize = zip.readUInt32LE(offset + 20);
-    const nameLength = zip.readUInt16LE(offset + 28);
-    const extraLength = zip.readUInt16LE(offset + 30);
-    const commentLength = zip.readUInt16LE(offset + 32);
-    const localOffset = zip.readUInt32LE(offset + 42);
-    const name = zip.toString('utf8', offset + 46, offset + 46 + nameLength);
-    const dataStart =
-      localOffset + 30 + zip.readUInt16LE(localOffset + 26) + zip.readUInt16LE(localOffset + 28);
-    const data = zip.subarray(dataStart, dataStart + compressedSize);
-    entries.set(name, method === 8 ? inflateRawSync(data) : data);
-    offset += 46 + nameLength + extraLength + commentLength;
-  }
-
-  return entries;
-}
-
 describe('PremiereExportService', () => {
   it('tạo ZIP gồm hướng dẫn, XML trỏ media tương đối và tệp gốc lấy từ R2', async () => {
     const { opened, service } = setup(async () => ({ channels: 2, sampleRate: 48000 }));
@@ -121,7 +89,11 @@ describe('PremiereExportService', () => {
     expect(xml).toContain(
       '<samplerate>48000</samplerate></samplecharacteristics><channelcount>2</channelcount>',
     );
-    expect(entries.get('HUONG-DAN.txt')?.toString('utf8')).toContain('File > Import');
+    const guide = entries.get('HUONG-DAN.txt')?.toString('utf8');
+    expect(guide).toContain('CÁCH MỞ');
+    expect(guide).toContain('File > Import');
+    expect(guide).not.toContain('LƯU Ý');
+    expect(guide?.trimEnd()).toMatch(/bấm đúp để mở\.$/);
   });
 
   it('không đọc được thông tin tiếng thì vẫn xuất, không kèm track tiếng', async () => {

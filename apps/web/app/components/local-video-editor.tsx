@@ -16,7 +16,6 @@ import {
   MonitorPlay,
   Music,
   Redo2,
-  Sparkles,
   Type,
   Undo2,
   type LucideIcon,
@@ -565,17 +564,15 @@ function isEditableKeyboardTarget(target: EventTarget | null): boolean {
 type LeftPanel = 'media' | 'audio' | 'text';
 
 interface ToolRailItem {
-  panel: LeftPanel | null;
+  panel: LeftPanel;
   label: string;
   icon: LucideIcon;
 }
 
-// Hiệu ứng chưa có tính năng nên giữ chỗ ở trạng thái khóa.
 const toolRailItems: ToolRailItem[] = [
   { panel: 'media', label: 'Phương tiện', icon: Clapperboard },
   { panel: 'audio', label: 'Âm thanh', icon: Music },
   { panel: 'text', label: 'Văn bản', icon: Type },
-  { panel: null, label: 'Hiệu ứng', icon: Sparkles },
 ];
 
 function ToolRail({
@@ -595,13 +592,8 @@ function ToolRail({
           key={label}
           className={`tool-rail-item${panel === activePanel ? ' tool-rail-item-active' : ''}`}
           type="button"
-          disabled={panel === null}
           aria-current={panel === activePanel ? 'page' : undefined}
-          onClick={() => {
-            if (panel) {
-              onSelectPanel(panel);
-            }
-          }}
+          onClick={() => onSelectPanel(panel)}
         >
           <Icon size={20} aria-hidden="true" />
           <span>{label}</span>

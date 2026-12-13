@@ -1,10 +1,4 @@
 /**
- * Các giá trị CapCut cần, đã kiểm trên CapCut Windows 9.9.0.4252.
- * Đổi ở đây khi hỗ trợ phiên bản CapCut khác.
- */
-export const TESTED_CAPCUT_VERSION = '9.9.0.4252';
-
-/**
  * Chuỗi hằng số cứng trong các DLL của CapCut (videoeditor.dll, VECreator.dll...).
  * CapCut chỉ tự tìm media khi path bắt đầu bằng đúng token này; token khác
  * (ID draft, UUID ngẫu nhiên) cho kết quả "Media lost".

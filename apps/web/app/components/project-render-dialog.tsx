@@ -113,11 +113,6 @@ function RenderProgress({
           Máy chủ dựng lần lượt từng video; giữ hộp thoại này mở để không mất lượt.
         </span>
       ) : null}
-      {render.status === 'completed' && !isLost ? (
-        <span className="project-render-note">
-          Tệp được giữ trên máy chủ 30 phút để tải lại; đóng hộp thoại sẽ xóa ngay.
-        </span>
-      ) : null}
     </div>
   );
 }
@@ -222,15 +217,19 @@ export function ProjectRenderDialog({
     </>
   ) : isActive ? (
     <Button onClick={close}>Hủy xuất</Button>
+  ) : render.status === 'completed' && !isLost ? (
+    <Button
+      type="primary"
+      onClick={() => {
+        startProjectRenderDownload(render.id);
+        // Đóng bằng close() sẽ xóa tệp trước khi trình duyệt kịp tải.
+        onClose();
+      }}
+    >
+      Tải về
+    </Button>
   ) : (
-    <>
-      <Button onClick={close}>Đóng</Button>
-      {render.status === 'completed' && !isLost ? (
-        <Button type="primary" onClick={() => startProjectRenderDownload(render.id)}>
-          Tải về
-        </Button>
-      ) : null}
-    </>
+    <Button onClick={close}>Đóng</Button>
   );
 
   return (

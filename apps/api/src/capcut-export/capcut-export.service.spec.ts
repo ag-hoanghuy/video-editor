@@ -5,6 +5,7 @@ import { writeFile } from 'node:fs/promises';
 import { PassThrough, Readable } from 'node:stream';
 import type { Repository } from 'typeorm';
 import { describe, expect, it } from 'vitest';
+import { readZip } from '../../test/read-zip';
 import type { AssetEntity } from '../assets/entities/asset.entity';
 import type { FfmpegService } from '../ffmpeg/ffmpeg.service';
 import { ProjectExportSourcesService } from '../project-export/project-export-sources.service';
@@ -91,18 +92,6 @@ function setup(
   return { blankCovers, opened, readKeys, service };
 }
 
-async function readZip(stream: Readable): Promise<{ names: string[]; bytes: Buffer }> {
-  const names: string[] = [];
-  const chunks: Buffer[] = [];
-  stream.on('entry', (entry: { name: string }) => names.push(entry.name));
-
-  for await (const chunk of stream) {
-    chunks.push(Buffer.from(chunk as Buffer));
-  }
-
-  return { names, bytes: Buffer.concat(chunks) };
-}
-
 describe('CapcutExportService', () => {
   it('tạo ZIP gồm hướng dẫn, draft, ảnh bìa từ thumbnail và tệp gốc lấy từ R2', async () => {
     const { blankCovers, opened, readKeys, service } = setup(videoTimeline());
@@ -111,7 +100,7 @@ describe('CapcutExportService', () => {
     const zip = await readZip(file.stream);
 
     expect(file.fileName).toBe('Phim_thu-5cbf2d54.zip');
-    expect(zip.names).toEqual([
+    expect([...zip.keys()]).toEqual([
       'HUONG-DAN.txt',
       'Phim_thu-5cbf2d54/draft_content.json',
       'Phim_thu-5cbf2d54/draft_meta_info.json',
@@ -119,7 +108,12 @@ describe('CapcutExportService', () => {
       'Phim_thu-5cbf2d54/media/clip-8a199cbc.mp4',
     ]);
     expect(opened).toEqual([videoAsset.storageKey]);
-    expect(zip.bytes.includes(videoBytes)).toBe(true);
+    expect(zip.get('Phim_thu-5cbf2d54/media/clip-8a199cbc.mp4')).toEqual(videoBytes);
+    const guide = zip.get('HUONG-DAN.txt')?.toString('utf8');
+    expect(guide).toContain('CÁCH MỞ');
+    expect(guide).toContain('Phim_thu-5cbf2d54');
+    expect(guide).not.toContain('LƯU Ý');
+    expect(guide?.trimEnd()).toMatch(/thoát hẳn CapCut rồi mở lại\.$/);
     expect(readKeys).toEqual([videoAsset.thumbnailKey]);
     expect(blankCovers).toEqual([]);
   });
@@ -133,7 +127,7 @@ describe('CapcutExportService', () => {
     const zip = await readZip((await service.createExport(projectId)).stream);
 
     expect(blankCovers).toEqual([{ width: 360, height: 640 }]);
-    expect(zip.names).toContain('Phim_thu-5cbf2d54/draft_cover.jpg');
+    expect(zip.has('Phim_thu-5cbf2d54/draft_cover.jpg')).toBe(true);
   });
 
   it('người tải ngắt giữa chừng: hủy gói ZIP và luồng R2, lỗi lặp lại sau đó không làm sập', async () => {

@@ -235,18 +235,8 @@ video:focus-visible,
   font-size: 0.66rem;
 }
 
-.tool-rail-item:not(:disabled):hover {
-  background: var(--surface-raised);
-  color: var(--text-primary);
-}
-
-.tool-rail-item:disabled {
-  cursor: not-allowed;
-  opacity: 0.4;
-}
-
-.tool-rail-item-active,
-.tool-rail-item-active:not(:disabled):hover {
+.tool-rail-item:hover,
+.tool-rail-item-active {
   background: var(--surface-raised);
   color: var(--text-primary);
 }

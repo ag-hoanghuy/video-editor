@@ -3,7 +3,7 @@ import { posix } from 'node:path';
 import type { Readable } from 'node:stream';
 import archiver from 'archiver';
 import { assignMaterialIds, buildDraftContent, buildDraftMeta } from './build-draft';
-import { COVER_FILE, MEDIA_DIR, TESTED_CAPCUT_VERSION } from './config';
+import { COVER_FILE, MEDIA_DIR } from './config';
 import { ExportOptions, Timeline } from './types';
 import { validateTimeline } from './validate';
 
@@ -24,12 +24,6 @@ function guideText(name: string): string {
     '   Không copy cả thư mục bao ngoài chứa file này.',
     `4. Mở CapCut, mở project ${name} trong danh sách nháp.`,
     '   Nếu chưa thấy, thoát hẳn CapCut rồi mở lại.',
-    '',
-    'LƯU Ý',
-    `- Đã kiểm trên CapCut Windows ${TESTED_CAPCUT_VERSION}. Phiên bản khác chưa kiểm.`,
-    '- Nếu CapCut hiện hộp thoại Link media: đừng chọn file, hãy báo lại vì đó là lỗi của gói.',
-    '- Không xóa hay đổi tên thư mục media bên trong project.',
-    '- Màu nền của dự án nằm ở mục Canvas của từng clip trên track chính; chỗ trống của track chính vẫn là nền đen.',
     '',
   ].join('\r\n');
 }
