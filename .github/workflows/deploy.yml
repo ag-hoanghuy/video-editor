@@ -1,0 +1,102 @@
+name: Deploy production
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Không ngắt phiên SSH khi đang thay container.
+concurrency:
+  group: video-editor-production
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 45
+    steps:
+      - name: Cập nhật mã nguồn và triển khai qua SSH
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+          VPS_APP_PATH: ${{ secrets.VPS_APP_PATH }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ vars.VPS_KNOWN_HOSTS }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for name in VPS_HOST VPS_USER VPS_APP_PATH VPS_SSH_KEY VPS_KNOWN_HOSTS GH_TOKEN; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Thiếu cấu hình $name"
+              exit 1
+            fi
+          done
+
+          umask 077
+          keys=$(mktemp -d)
+          trap 'rm -f "$keys/key" "$keys/known_hosts"; rmdir "$keys"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$keys/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$keys/known_hosts"
+          unset VPS_SSH_KEY
+
+          # Truyền token qua stdin, không ghi vào URL, tệp cấu hình Git hoặc tham số tiến trình.
+          {
+            printf 'IFS= read -r token\n%s\n' "$GH_TOKEN"
+            printf 'set -- %q %q %q\n' "$VPS_APP_PATH" "$GITHUB_REPOSITORY" "$GITHUB_SHA"
+            cat <<'REMOTE'
+          set -euo pipefail
+          app_path=$1
+          remote="https://github.com/$2.git"
+          revision=$3
+          if [[ "$app_path" != /* || "$app_path" == / || ! -f "$app_path/.env" ]]; then
+            echo "Cần đường dẫn tuyệt đối và tệp .env trên VPS." >&2
+            exit 1
+          fi
+
+          git_read() {
+            GIT_TERMINAL_PROMPT=0 GIT_AUTH_HEADER="Authorization: Basic $(printf 'x-access-token:%s' "$token" | base64 -w0)" \
+              git -c credential.helper= --config-env=http.https://github.com/.extraheader=GIT_AUTH_HEADER "$@"
+          }
+
+          cd "$app_path"
+          # Lần đầu giữ .env ngoài thư mục clone. Vẫn hỗ trợ VPS đã có checkout ở thư mục gốc.
+          if [[ ! -d .git ]]; then
+            if [[ ! -d repo/.git ]]; then
+              git_read clone --single-branch --branch main "$remote" repo
+            fi
+            cd repo
+          fi
+
+          if [[ "$(git remote get-url origin)" != "$remote" || "$(git branch --show-current)" != main ]]; then
+            echo "Sai repository hoặc nhánh trên VPS." >&2
+            exit 1
+          fi
+          if [[ -n "$(git status --porcelain)" ]]; then
+            echo "VPS có thay đổi chưa commit. Dừng để giữ nguyên dữ liệu." >&2
+            exit 1
+          fi
+
+          git_read fetch origin refs/heads/main
+          unset token
+          if [[ "$(git rev-parse FETCH_HEAD)" != "$revision" ]]; then
+            echo "Nhánh main đã thay đổi. Bỏ qua lượt triển khai cũ."
+            exit 0
+          fi
+          git merge --ff-only "$revision"
+          [[ "$(git rev-parse HEAD)" == "$revision" ]]
+          exec bash ./deploy.sh "$app_path/.env" </dev/null
+          REMOTE
+          } | ssh -i "$keys/key" -p "$VPS_PORT" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$keys/known_hosts" \
+            -o ConnectTimeout=20 -o ServerAliveInterval=30 -- "$VPS_USER@$VPS_HOST" 'bash -se'
