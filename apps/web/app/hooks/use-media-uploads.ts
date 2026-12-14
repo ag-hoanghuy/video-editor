@@ -10,6 +10,8 @@ export interface MediaUploadRequest {
   mediaId: string;
   file: File;
   contentType: AssetContentType;
+  // Dự án nhận tệp vào thư viện.
+  projectId: string;
 }
 
 export interface UseMediaUploadsOptions {
@@ -72,6 +74,7 @@ export function useMediaUploads(options: UseMediaUploadsOptions): {
       const asset = await uploadMediaFile(
         request.file,
         request.contentType,
+        request.projectId,
         {
           onSessionCreated: (assetId) => {
             activeUpload.assetId = assetId;

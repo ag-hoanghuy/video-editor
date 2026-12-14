@@ -1,6 +1,6 @@
 import { useDraggable } from '@dnd-kit/core';
 import { Button } from 'antd';
-import { CloudUpload, ImageIcon, LoaderCircle, Music, X } from 'lucide-react';
+import { CloudUpload, FolderInput, ImageIcon, LoaderCircle, Music, X } from 'lucide-react';
 import type { ChangeEvent, RefObject } from 'react';
 import { getMediaDndId, type EditorDragData } from '../lib/editor-dnd';
 import {
@@ -26,6 +26,8 @@ interface MediaLibraryProps {
   onRemove: (id: string) => void;
   onPauseUpload: (id: string) => void;
   onResumeUpload: (id: string) => void;
+  // Thiếu khi chưa mở xong dự án.
+  onPickFromProjects?: () => void;
 }
 
 interface MediaStatusView {
@@ -205,8 +207,8 @@ function MediaLibraryItem({
         type="text"
         size="small"
         icon={<X size={14} />}
-        aria-label={`Xóa ${item.name}`}
-        title="Xóa khỏi thư viện"
+        aria-label={`Gỡ ${item.name} khỏi dự án`}
+        title="Gỡ khỏi thư viện dự án"
         onClick={() => onRemove(item.id)}
       />
     </li>
@@ -225,6 +227,7 @@ export function MediaLibrary({
   onRemove,
   onPauseUpload,
   onResumeUpload,
+  onPickFromProjects,
 }: MediaLibraryProps) {
   const isAudioFilter = filter === 'audio';
   const visibleItems = isAudioFilter
@@ -234,10 +237,10 @@ export function MediaLibrary({
   const hint = isAudioFilter
     ? visibleItems.length > 0
       ? 'Kéo nhạc xuống dòng thời gian: nhạc nằm trên track âm thanh dưới track chính.'
-      : 'Chưa có âm thanh. Tải MP3/WAV/M4A/AAC lên để thêm nhạc nền.'
+      : 'Dự án này chưa có âm thanh. Tải MP3/WAV/M4A/AAC lên hoặc lấy từ dự án khác.'
     : visibleItems.length > 0
       ? 'Kéo video, ảnh hoặc nhạc xuống dòng thời gian để dựng.'
-      : 'Chưa có phương tiện. Tải video MP4/MOV, ảnh JPG/PNG/WebP hoặc âm thanh MP3/WAV/M4A/AAC lên để bắt đầu.';
+      : 'Dự án này chưa có tệp. Tải video MP4/MOV, ảnh JPG/PNG/WebP hoặc âm thanh MP3/WAV/M4A/AAC lên, hoặc lấy từ dự án khác.';
 
   return (
     <aside className="media-library" aria-label={`Thư viện ${title.toLowerCase()}`}>
@@ -254,6 +257,16 @@ export function MediaLibrary({
         multiple
         onChange={onImport}
       />
+
+      <Button
+        className="pick-project-assets-button"
+        block
+        icon={<FolderInput size={14} />}
+        disabled={!onPickFromProjects}
+        onClick={onPickFromProjects}
+      >
+        Lấy từ dự án khác
+      </Button>
 
       {libraryMessage ? (
         <p className="import-message" role="status">

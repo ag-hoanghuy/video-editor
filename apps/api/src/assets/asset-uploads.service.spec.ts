@@ -3,6 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 import { FindOperator, type Repository } from 'typeorm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FfmpegService, MediaProbeResult } from '../ffmpeg/ffmpeg.service';
+import type { ProjectsService } from '../projects/projects.service';
 import type { StorageService, StoredPart } from '../storage/storage.service';
 import type { AssetPreviewProxiesService } from './asset-preview-proxies.service';
 import type { AssetThumbnailsService } from './asset-thumbnails.service';
@@ -12,6 +13,7 @@ import { AssetEntity } from './entities/asset.entity';
 
 const mebibyte = 1024 * 1024;
 const signedUrl = 'https://bucket.example/signed?X-Amz-Signature=secret';
+const projectId = '33333333-3333-4333-8333-333333333333';
 
 type Row = { id: string; createdAt?: Date; updatedAt?: Date } & Record<string, unknown>;
 
@@ -99,9 +101,17 @@ function setup(
       asset.proxyStatus = 'pending';
     }),
   };
+  const projects = {
+    assertProjectExists: vi.fn(async () => undefined),
+    addAssetsToProject: vi.fn(async () => undefined),
+    findAssetProjectIds: vi.fn(
+      async (assetIds: string[]) => new Map(assetIds.map((assetId) => [assetId, [projectId]])),
+    ),
+  };
   const service = new AssetUploadsService(
     assets as unknown as Repository<AssetEntity>,
     sessions as unknown as Repository<AssetUploadSessionEntity>,
+    projects as unknown as ProjectsService,
     storage as unknown as StorageService,
     ffmpeg as unknown as FfmpegService,
     thumbnails as unknown as AssetThumbnailsService,
@@ -109,7 +119,7 @@ function setup(
     { maximumUploadBytes: 20 * 1024 * mebibyte },
   );
 
-  return { assets, sessions, storage, ffmpeg, thumbnails, previewProxies, service };
+  return { assets, sessions, storage, ffmpeg, thumbnails, previewProxies, projects, service };
 }
 
 const smallVideo = {
@@ -117,6 +127,7 @@ const smallVideo = {
   contentType: 'video/mp4' as const,
   sizeBytes: 5 * mebibyte,
   fingerprint: 'clip.mp4:5:1',
+  projectId,
 };
 
 const largeVideo = {
@@ -124,6 +135,7 @@ const largeVideo = {
   contentType: 'video/quicktime' as const,
   sizeBytes: 40 * mebibyte + 300 * mebibyte,
   fingerprint: 'lon.mov:340:1',
+  projectId,
 };
 
 describe('AssetUploadsService.createSession', () => {
@@ -167,6 +179,20 @@ describe('AssetUploadsService.createSession', () => {
     expect(resumed.assetId).toBe(first.assetId);
     expect(resumed.completedPartNumbers).toEqual([1, 2]);
     expect(context.storage.createMultipartUpload).toHaveBeenCalledTimes(1);
+  });
+
+  it('tệp thuộc dự án ngay khi bắt đầu tải, kể cả khi tải tiếp phiên cũ', async () => {
+    const first = await context.service.createSession(largeVideo);
+    await context.service.createSession({
+      ...largeVideo,
+      projectId: '44444444-4444-4444-8444-444444444444',
+    });
+
+    expect(context.projects.assertProjectExists).toHaveBeenCalledWith(projectId);
+    expect(context.projects.addAssetsToProject.mock.calls).toEqual([
+      [projectId, [first.assetId]],
+      ['44444444-4444-4444-8444-444444444444', [first.assetId]],
+    ]);
   });
 
   it('từ chối đuôi tệp không khớp định dạng và tệp vượt dung lượng tối đa', async () => {
@@ -217,7 +243,11 @@ describe('AssetUploadsService.complete', () => {
     });
     expect(context.thumbnails.createThumbnail).toHaveBeenCalledOnce();
     expect(context.previewProxies.evaluate).toHaveBeenCalledOnce();
-    expect(asset).toMatchObject({ proxyStatus: 'pending', previewUrl: null });
+    expect(asset).toMatchObject({
+      proxyStatus: 'pending',
+      previewUrl: null,
+      projectIds: [projectId],
+    });
     expect(context.sessions.rows.values().next().value?.status).toBe('completed');
   });
 
@@ -263,6 +293,7 @@ describe('AssetUploadsService.complete', () => {
       contentType: 'image/png',
       sizeBytes: 2048,
       fingerprint: 'banner.png:2048:1',
+      projectId,
     });
 
     await expect(context.service.complete(session.assetId)).resolves.toMatchObject({
@@ -279,6 +310,7 @@ describe('AssetUploadsService.complete', () => {
       contentType: 'audio/mpeg' as const,
       sizeBytes: 4096,
       fingerprint: 'nhac-nen.mp3:4096:1',
+      projectId,
     };
     const context = setup({
       objectSize: 4096,

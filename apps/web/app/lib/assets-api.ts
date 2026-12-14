@@ -112,7 +112,9 @@ function isAssetResponse(value: unknown): value is AssetResponse {
       value.proxyStatus === 'not_needed' ||
       value.proxyStatus === 'pending' ||
       value.proxyStatus === 'ready' ||
-      value.proxyStatus === 'failed')
+      value.proxyStatus === 'failed') &&
+    Array.isArray(value.projectIds) &&
+    value.projectIds.every((projectId) => typeof projectId === 'string')
   );
 }
 
@@ -172,9 +174,10 @@ function jsonPost(body: unknown, signal?: AbortSignal): RequestInit {
   };
 }
 
-export function listAssets(signal: AbortSignal): Promise<ListAssetsResponse> {
+// Có projectId: thư viện của dự án; không có: mọi tệp đã tải lên (để lấy từ dự án khác).
+export function listAssets(signal: AbortSignal, projectId?: string): Promise<ListAssetsResponse> {
   return requestAssetJson(
-    '/api/assets',
+    projectId ? `/api/assets?projectId=${encodeURIComponent(projectId)}` : '/api/assets',
     { signal },
     (value): value is ListAssetsResponse =>
       isRecord(value) && Array.isArray(value.assets) && value.assets.every(isAssetResponse),
@@ -214,6 +217,31 @@ export function completeAssetUpload(assetId: string, signal: AbortSignal): Promi
     isAssetResponse,
     'Không thể hoàn tất tải tệp lên.',
   );
+}
+
+export async function addProjectAssets(projectId: string, assetIds: string[]): Promise<void> {
+  const response = await requestApi(
+    `/api/projects/${encodeURIComponent(projectId)}/assets`,
+    jsonPost({ assetIds }),
+    'Không thể kết nối máy chủ để thêm tệp.',
+  );
+
+  if (!response.ok) {
+    throw new Error(getApiErrorMessage(response.body) ?? 'Không thể thêm tệp vào dự án.');
+  }
+}
+
+// Gỡ tệp khỏi thư viện dự án; máy chủ tự xóa hẳn tệp khi không còn dự án nào giữ.
+export async function removeProjectAsset(projectId: string, assetId: string): Promise<void> {
+  const response = await requestApi(
+    `/api/projects/${encodeURIComponent(projectId)}/assets/${encodeURIComponent(assetId)}`,
+    { method: 'DELETE' },
+    'Không thể kết nối máy chủ để gỡ tệp.',
+  );
+
+  if (!response.ok && response.status !== 404) {
+    throw new Error(getApiErrorMessage(response.body) ?? 'Không thể gỡ tệp khỏi dự án.');
+  }
 }
 
 export async function deleteAsset(assetId: string): Promise<void> {

@@ -4,8 +4,9 @@ import type { ProjectTimeline } from '@ag-go-video-editor/shared';
 import { FindOperator, type Repository } from 'typeorm';
 import { describe, expect, it } from 'vitest';
 import type { AssetEntity } from '../assets/entities/asset.entity';
+import type { ProjectAssetEntity } from './entities/project-asset.entity';
 import type { ProjectEntity } from './entities/project.entity';
-import { defaultProjectName, ProjectsService } from './projects.service';
+import { ProjectsService } from './projects.service';
 
 const videoAssetId = '11111111-1111-4111-8111-111111111111';
 const imageAssetId = '22222222-2222-4222-8222-222222222222';
@@ -43,10 +44,44 @@ function createProjectRepository() {
 
 function createAssetRepository(assets: Array<Pick<AssetEntity, 'id' | 'kind' | 'status'>>) {
   return {
-    findBy: async ({ id, status }: { id: FindOperator<string[]>; status: string }) =>
+    findBy: async ({ id, status }: { id: FindOperator<string[]>; status?: string }) =>
       assets.filter(
-        (asset) => (id.value as unknown as string[]).includes(asset.id) && asset.status === status,
+        (asset) =>
+          (id.value as unknown as string[]).includes(asset.id) &&
+          (status === undefined || asset.status === status),
       ),
+  };
+}
+
+// Bảng liên kết dự án–tệp trong bộ nhớ.
+function createProjectAssetRepository() {
+  let links: Array<Pick<ProjectAssetEntity, 'projectId' | 'assetId'>> = [];
+  const matches = (
+    link: (typeof links)[number],
+    where: { projectId?: string; assetId?: string | FindOperator<string[]> },
+  ) =>
+    (where.projectId === undefined || link.projectId === where.projectId) &&
+    (where.assetId === undefined ||
+      (typeof where.assetId === 'string'
+        ? link.assetId === where.assetId
+        : (where.assetId.value as unknown as string[]).includes(link.assetId)));
+
+  return {
+    get links() {
+      return links;
+    },
+    create: (value: Pick<ProjectAssetEntity, 'projectId' | 'assetId'>) => ({ ...value }),
+    save: async (values: Array<Pick<ProjectAssetEntity, 'projectId' | 'assetId'>>) => {
+      links.push(...values);
+      return values;
+    },
+    findBy: async (where: { projectId?: string; assetId?: string | FindOperator<string[]> }) =>
+      links.filter((link) => matches(link, where)),
+    delete: async (where: { projectId: string; assetId: string }) => {
+      links = links.filter((link) => !matches(link, where));
+    },
+    countBy: async (where: { assetId: string }) =>
+      links.filter((link) => matches(link, where)).length,
   };
 }
 
@@ -57,12 +92,20 @@ function setup() {
     { id: imageAssetId, kind: 'image', status: 'ready' },
     { id: audioAssetId, kind: 'audio', status: 'ready' },
   ]);
+  const projectAssets = createProjectAssetRepository();
   const service = new ProjectsService(
     projects as unknown as Repository<ProjectEntity>,
     assets as unknown as Repository<AssetEntity>,
+    projectAssets as unknown as Repository<ProjectAssetEntity>,
   );
+  // Dự án thử có sẵn cả ba tệp trong thư viện của nó.
+  const createProject = async (name?: string) => {
+    const project = await service.createProject(name);
+    await service.addAssetsToProject(project.id, [videoAssetId, imageAssetId, audioAssetId]);
+    return project;
+  };
 
-  return { projects, service };
+  return { projects, projectAssets, service, createProject };
 }
 
 function timeline(overrides: Partial<ProjectTimeline['tracks'][number]['clips'][number]> = {}) {
@@ -102,19 +145,22 @@ function timeline(overrides: Partial<ProjectTimeline['tracks'][number]['clips'][
 }
 
 describe('ProjectsService', () => {
-  it('tạo dự án mới với tên mặc định, track chính rỗng và phiên bản 1', async () => {
+  it('tạo dự án mới không tên thì đánh số tiếp theo, track chính rỗng và phiên bản 1', async () => {
     const { service } = setup();
 
+    await service.createProject('Dự án 2');
+    await service.createProject('Quảng cáo');
+    await expect(service.createProject('  ')).resolves.toMatchObject({ name: 'Dự án 3' });
     await expect(service.createProject()).resolves.toMatchObject({
-      name: defaultProjectName,
+      name: 'Dự án 4',
       version: 1,
       timeline: { tracks: [{ id: 'main', muted: false, clips: [] }] },
     });
   });
 
   it('lưu timeline và tên mới thì tăng phiên bản, mở lại thấy đúng nội dung', async () => {
-    const { service } = setup();
-    const project = await service.createProject('Quảng cáo');
+    const { service, createProject } = setup();
+    const project = await createProject('Quảng cáo');
 
     const saved = await service.saveProject(project.id, {
       version: 1,
@@ -130,8 +176,8 @@ describe('ProjectsService', () => {
   });
 
   it('lưu bằng phiên bản cũ (tab khác đã lưu) thì báo xung đột, không ghi đè', async () => {
-    const { service } = setup();
-    const project = await service.createProject();
+    const { service, createProject } = setup();
+    const project = await createProject();
     await service.saveProject(project.id, { version: 1, name: 'Bản A', timeline: timeline() });
 
     await expect(
@@ -141,8 +187,8 @@ describe('ProjectsService', () => {
   });
 
   it('hai lần lưu cùng lúc với cùng phiên bản thì chỉ một lần thành công', async () => {
-    const { service } = setup();
-    const project = await service.createProject();
+    const { service, createProject } = setup();
+    const project = await createProject();
 
     const results = await Promise.allSettled([
       service.saveProject(project.id, { version: 1, name: 'A', timeline: timeline() }),
@@ -154,8 +200,8 @@ describe('ProjectsService', () => {
   });
 
   it('từ chối timeline dùng tệp không còn trong thư viện hoặc sai loại', async () => {
-    const { service } = setup();
-    const project = await service.createProject();
+    const { service, createProject } = setup();
+    const project = await createProject();
 
     await expect(
       service.saveProject(project.id, {
@@ -163,7 +209,7 @@ describe('ProjectsService', () => {
         name: 'A',
         timeline: timeline({ assetId: '33333333-3333-4333-8333-333333333333' }),
       }),
-    ).rejects.toThrow('không còn trong thư viện');
+    ).rejects.toThrow('không có trong thư viện của dự án');
     await expect(
       service.saveProject(project.id, {
         version: 1,
@@ -174,8 +220,8 @@ describe('ProjectsService', () => {
   });
 
   it('từ chối clip quá ngắn, clip trùng id và track đầu không phải track chính', async () => {
-    const { service } = setup();
-    const project = await service.createProject();
+    const { service, createProject } = setup();
+    const project = await createProject();
     const save = (value: ProjectTimeline) =>
       service.saveProject(project.id, { version: 1, name: 'A', timeline: value });
 
@@ -185,8 +231,8 @@ describe('ProjectsService', () => {
   });
 
   it('lưu tốc độ của clip video; độ dài tối thiểu tính sau khi chia tốc độ; ảnh không có tốc độ', async () => {
-    const { service } = setup();
-    const project = await service.createProject();
+    const { service, createProject } = setup();
+    const project = await createProject();
     const save = (value: ProjectTimeline) =>
       service.saveProject(project.id, { version: 1, name: 'A', timeline: value });
 
@@ -194,7 +240,7 @@ describe('ProjectsService', () => {
       timeline: { tracks: [{ clips: [{ speed: 2.5 }] }, {}] },
     });
 
-    const other = await service.createProject();
+    const other = await createProject();
     const saveOther = (value: ProjectTimeline) =>
       service.saveProject(other.id, { version: 1, name: 'B', timeline: value });
 
@@ -207,8 +253,8 @@ describe('ProjectsService', () => {
   });
 
   it('lưu clip chữ trên track phủ cùng vị trí, kích thước và tỉ lệ khung', async () => {
-    const { service } = setup();
-    const project = await service.createProject();
+    const { service, createProject } = setup();
+    const project = await createProject();
     const base = timeline();
     const withText = {
       canvas: { width: 1080, height: 1920 },
@@ -240,8 +286,8 @@ describe('ProjectsService', () => {
   });
 
   it('từ chối clip chữ trên track chính hoặc thiếu nội dung', async () => {
-    const { service } = setup();
-    const project = await service.createProject();
+    const { service, createProject } = setup();
+    const project = await createProject();
     const textClip = { id: 'clip-t', kind: 'text' as const, start: 0, trimStart: 0, trimEnd: 5 };
 
     await expect(
@@ -276,8 +322,8 @@ describe('ProjectsService', () => {
   });
 
   it('lưu track âm thanh cùng âm lượng và fade; từ chối clip đặt sai loại track', async () => {
-    const { service } = setup();
-    const project = await service.createProject();
+    const { service, createProject } = setup();
+    const project = await createProject();
     const base = timeline({ volume: 0.4, fadeIn: 1.5 });
     const audioClip = {
       id: 'clip-m',
@@ -314,6 +360,53 @@ describe('ProjectsService', () => {
       'track chính',
     );
     await expect(save(withMusic)).resolves.toMatchObject({ version: 2, timeline: withMusic });
+  });
+
+  it('từ chối tệp đã tải lên nhưng chưa có trong thư viện của dự án', async () => {
+    const { service } = setup();
+    const project = await service.createProject();
+
+    await expect(
+      service.saveProject(project.id, { version: 1, name: 'A', timeline: timeline() }),
+    ).rejects.toThrow('không có trong thư viện của dự án');
+  });
+
+  it('thêm tệp có sẵn vào dự án không trùng; tệp không tồn tại thì báo 404', async () => {
+    const { service, projectAssets } = setup();
+    const project = await service.createProject();
+
+    await service.addAssetsToProject(project.id, [videoAssetId, videoAssetId]);
+    await service.addAssetsToProject(project.id, [videoAssetId, imageAssetId]);
+
+    expect(projectAssets.links).toEqual([
+      { projectId: project.id, assetId: videoAssetId },
+      { projectId: project.id, assetId: imageAssetId },
+    ]);
+    await expect(service.listProjectAssetIds(project.id)).resolves.toEqual([
+      videoAssetId,
+      imageAssetId,
+    ]);
+    await expect(
+      service.addAssetsToProject(project.id, ['66666666-6666-4666-8666-666666666666']),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('gỡ tệp khỏi dự án: chặn khi timeline đang dùng, trả về số dự án còn giữ tệp', async () => {
+    const { service, createProject } = setup();
+    const used = await createProject('Đang dùng');
+    const other = await createProject('Khác');
+    await service.saveProject(used.id, { version: 1, name: 'Đang dùng', timeline: timeline() });
+
+    await expect(service.removeAssetFromProject(used.id, videoAssetId)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    await expect(service.removeAssetFromProject(other.id, videoAssetId)).resolves.toBe(1);
+    await expect(service.findAssetProjectIds([videoAssetId, audioAssetId])).resolves.toEqual(
+      new Map([
+        [videoAssetId, [used.id]],
+        [audioAssetId, [used.id, other.id]],
+      ]),
+    );
   });
 
   it('mở dự án không tồn tại thì báo 404', async () => {

@@ -5,6 +5,7 @@ import type { AssetEntity } from './entities/asset.entity';
 export async function createAssetResponse(
   asset: AssetEntity,
   storageService: StorageService,
+  projectIds: string[],
 ): Promise<AssetResponse> {
   const isReady = asset.status === 'ready';
   const signReadyObject = (objectKey: string | null) =>
@@ -30,6 +31,7 @@ export async function createAssetResponse(
     thumbnailUrl,
     previewUrl,
     proxyStatus: asset.proxyStatus,
+    projectIds,
     createdAt: asset.createdAt.toISOString(),
   };
 }

@@ -16,6 +16,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import { MoreThan, type Repository } from 'typeorm';
 import { FfmpegService, type MediaProbeResult } from '../ffmpeg/ffmpeg.service';
+import { ProjectsService } from '../projects/projects.service';
 import { StorageService } from '../storage/storage.service';
 import {
   getAssetKind,
@@ -52,6 +53,7 @@ export class AssetUploadsService {
     @InjectRepository(AssetEntity) private readonly assets: Repository<AssetEntity>,
     @InjectRepository(AssetUploadSessionEntity)
     private readonly sessions: Repository<AssetUploadSessionEntity>,
+    private readonly projectsService: ProjectsService,
     private readonly storageService: StorageService,
     private readonly ffmpegService: FfmpegService,
     private readonly assetThumbnails: AssetThumbnailsService,
@@ -63,10 +65,13 @@ export class AssetUploadsService {
     request: CreateAssetUploadSessionRequest,
   ): Promise<AssetUploadSessionResponse> {
     this.validateUploadRequest(request);
+    await this.projectsService.assertProjectExists(request.projectId);
 
     const resumable = await this.findResumableSession(request);
 
+    // Tệp thuộc dự án ngay từ lúc bắt đầu tải để mục "Tải lên dở" hiện đúng thư viện của dự án.
     if (resumable) {
+      await this.projectsService.addAssetsToProject(request.projectId, [resumable.asset.id]);
       return this.describeSession(resumable.session, resumable.asset);
     }
 
@@ -109,6 +114,7 @@ export class AssetUploadsService {
         expiresAt: new Date(Date.now() + multipartResumeWindowMs),
       }),
     );
+    await this.projectsService.addAssetsToProject(request.projectId, [assetId]);
 
     return this.describeSession(session, asset);
   }
@@ -152,7 +158,7 @@ export class AssetUploadsService {
     const existingAsset = await this.assets.findOneBy({ id: assetId });
 
     if (existingAsset?.status === 'ready') {
-      return createAssetResponse(existingAsset, this.storageService);
+      return this.toResponse(existingAsset);
     }
 
     const { asset, session } = await this.getUploadingSession(assetId);
@@ -189,7 +195,12 @@ export class AssetUploadsService {
     await this.assetThumbnails.createThumbnail(asset);
     await this.previewProxies.evaluate(asset);
 
-    return createAssetResponse(asset, this.storageService);
+    return this.toResponse(asset);
+  }
+
+  private async toResponse(asset: AssetEntity): Promise<AssetResponse> {
+    const projectIds = await this.projectsService.findAssetProjectIds([asset.id]);
+    return createAssetResponse(asset, this.storageService, projectIds.get(asset.id) ?? []);
   }
 
   private validateUploadRequest(request: CreateAssetUploadSessionRequest): void {

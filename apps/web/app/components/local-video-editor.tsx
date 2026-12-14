@@ -29,6 +29,7 @@ import { EditorTimeline, type TimelineZoomRequest } from './editor-timeline';
 import { ExportMenu } from './export-menu';
 import { MediaLibrary } from './media-library';
 import { PanelResizer } from './panel-resizer';
+import { ProjectAssetPicker } from './project-asset-picker';
 import { PreviewSelection } from './preview-selection';
 import { ProjectMenu, ProjectSaveStatus } from './project-menu';
 import { PropertiesPanel, TextPanel, type ClipChanges } from './properties-panel';
@@ -57,7 +58,7 @@ import {
   type PreviewControlMode,
   type PreviewPlayerIndex,
 } from '../hooks/use-local-video-preview';
-import { deleteAsset, listAssets } from '../lib/assets-api';
+import { listAssets, removeProjectAsset } from '../lib/assets-api';
 import { readEditorDragData, type EditorDragData } from '../lib/editor-dnd';
 import {
   createLibraryMediaItem,
@@ -915,6 +916,9 @@ export function LocalVideoEditor() {
   const [canvas, setCanvas] = useState<ProjectCanvas>(defaultProjectCanvas);
   const [background, setBackground] = useState(defaultCanvasBackground);
   const [leftPanel, setLeftPanel] = useState<LeftPanel>('media');
+  // Dự án đã mở; mỗi dự án có thư viện riêng nên nạp thư viện sau khi biết dự án.
+  const [libraryProjectId, setLibraryProjectId] = useState<string | null>(null);
+  const [isProjectAssetPickerOpen, setIsProjectAssetPickerOpen] = useState(false);
   // Điểm nối đang chọn (id clip bên trái); không thuộc lịch sử hoàn tác như chọn clip.
   const [selectedJointClipId, setSelectedJointClipId] = useState<string | null>(null);
   const editorLayout = useEditorLayout();
@@ -1108,7 +1112,8 @@ export function LocalVideoEditor() {
     })();
   };
 
-  const addLibraryAssets = useEffectEvent((assets: AssetResponse[]) => {
+  // Thêm tệp từ máy chủ vào thư viện đang hiện (lúc mở dự án hoặc khi lấy từ dự án khác).
+  const registerLibraryAssets = (assets: AssetResponse[]) => {
     const items = assets.map((asset) => {
       const item = createLibraryMediaItem(asset);
 
@@ -1130,7 +1135,9 @@ export function LocalVideoEditor() {
       ...items.filter((item) => item.kind === 'video' && item.status === 'processing'),
     );
     processMediaQueue();
-  });
+  };
+
+  const addLibraryAssets = useEffectEvent(registerLibraryAssets);
 
   const showLibraryLoadError = useEffectEvent(() => {
     setLibraryMessage(
@@ -1139,9 +1146,13 @@ export function LocalVideoEditor() {
   });
 
   useEffect(() => {
+    if (!libraryProjectId) {
+      return;
+    }
+
     const controller = new AbortController();
 
-    listAssets(controller.signal)
+    listAssets(controller.signal, libraryProjectId)
       .then(({ assets }) => addLibraryAssets(assets))
       .catch((error: unknown) => {
         if (!controller.signal.aborted && !isAbortError(error)) {
@@ -1150,7 +1161,7 @@ export function LocalVideoEditor() {
       });
 
     return () => controller.abort();
-  }, []);
+  }, [libraryProjectId]);
 
   const refreshServerMediaUrls = useEffectEvent((assets: AssetResponse[]) => {
     for (const asset of assets) {
@@ -1240,6 +1251,12 @@ export function LocalVideoEditor() {
       return;
     }
 
+    if (!libraryProjectId) {
+      setLibraryMessage('Đang mở dự án, chọn lại tệp sau giây lát.');
+      return;
+    }
+
+    const projectId = libraryProjectId;
     const acceptedFiles = selectedFiles.flatMap((file) => {
       const contentType = getMediaContentType(file);
       return contentType ? [{ file, contentType }] : [];
@@ -1296,7 +1313,12 @@ export function LocalVideoEditor() {
 
     for (const item of items) {
       if (item.file) {
-        enqueueUpload({ mediaId: item.id, file: item.file, contentType: item.contentType });
+        enqueueUpload({
+          mediaId: item.id,
+          file: item.file,
+          contentType: item.contentType,
+          projectId,
+        });
       }
     }
 
@@ -1322,9 +1344,9 @@ export function LocalVideoEditor() {
 
     discardUpload(id);
 
-    if (item.assetId) {
+    if (item.assetId && libraryProjectId) {
       try {
-        await deleteAsset(item.assetId);
+        await removeProjectAsset(libraryProjectId, item.assetId);
       } catch (error) {
         setLibraryMessage(getLocalMediaErrorMessage(error));
 
@@ -1350,8 +1372,13 @@ export function LocalVideoEditor() {
   const handleResumeUpload = (id: string) => {
     const item = editorState.mediaItems.find((mediaItem) => mediaItem.id === id);
 
-    if (item?.file) {
-      enqueueUpload({ mediaId: item.id, file: item.file, contentType: item.contentType });
+    if (item?.file && libraryProjectId) {
+      enqueueUpload({
+        mediaId: item.id,
+        file: item.file,
+        contentType: item.contentType,
+        projectId: libraryProjectId,
+      });
     }
   };
 
@@ -1648,6 +1675,7 @@ export function LocalVideoEditor() {
     background,
     mediaItems: editorState.mediaItems,
     onProjectLoaded: (tracks, loadedCanvas, loadedBackground, projectId) => {
+      setLibraryProjectId(projectId);
       dispatch({ type: 'load-timeline', tracks });
       setCanvas(loadedCanvas);
       setBackground(loadedBackground);
@@ -1976,6 +2004,9 @@ export function LocalVideoEditor() {
               onRemove={(id) => void handleRemove(id)}
               onPauseUpload={pauseUpload}
               onResumeUpload={handleResumeUpload}
+              onPickFromProjects={
+                libraryProjectId ? () => setIsProjectAssetPickerOpen(true) : undefined
+              }
             />
           )}
         </div>
@@ -2158,6 +2189,18 @@ export function LocalVideoEditor() {
             }}
           />
         </div>
+
+        {libraryProjectId ? (
+          <ProjectAssetPicker
+            open={isProjectAssetPickerOpen}
+            projectId={libraryProjectId}
+            onClose={() => setIsProjectAssetPickerOpen(false)}
+            onAdded={(assets) => {
+              registerLibraryAssets(assets);
+              setLibraryMessage(`Đã thêm ${assets.length} tệp từ dự án khác.`);
+            }}
+          />
+        ) : null}
 
         <DragOverlay adjustScale={false}>
           <EditorDragOverlay

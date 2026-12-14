@@ -1,5 +1,5 @@
 import type { AssetContentType, CreateAssetUploadSessionRequest } from '@ag-go-video-editor/shared';
-import { IsIn, IsInt, IsString, Matches, MaxLength, Min, MinLength } from 'class-validator';
+import { IsIn, IsInt, IsString, IsUUID, Matches, MaxLength, Min, MinLength } from 'class-validator';
 import { assetContentTypes } from '../asset-content-type';
 
 export class CreateAssetUploadSessionDto implements CreateAssetUploadSessionRequest {
@@ -21,4 +21,7 @@ export class CreateAssetUploadSessionDto implements CreateAssetUploadSessionRequ
   @MinLength(1, { message: 'fingerprint không được để trống.' })
   @MaxLength(512, { message: 'fingerprint không được vượt quá 512 ký tự.' })
   fingerprint!: string;
+
+  @IsUUID('4', { message: 'projectId phải là UUID v4 hợp lệ.' })
+  projectId!: string;
 }

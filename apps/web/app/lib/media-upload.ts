@@ -105,6 +105,7 @@ function isRetryableStorageError(error: unknown): boolean {
 export async function uploadMediaFile(
   file: File,
   contentType: AssetContentType,
+  projectId: string,
   callbacks: MediaUploadCallbacks,
   signal: AbortSignal,
 ): Promise<AssetResponse> {
@@ -114,6 +115,7 @@ export async function uploadMediaFile(
       contentType,
       sizeBytes: file.size,
       fingerprint: createMediaFingerprint(file),
+      projectId,
     },
     signal,
   );

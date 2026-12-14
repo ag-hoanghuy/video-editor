@@ -17,6 +17,7 @@ const videoAsset: AssetResponse = {
   thumbnailUrl: 'https://bucket.example/thumbnail.jpg?signed',
   previewUrl: null,
   proxyStatus: 'not_needed',
+  projectIds: ['project-1'],
   createdAt: '2026-12-09T00:00:00.000Z',
 };
 
@@ -111,6 +112,7 @@ describe('nhận tệp âm thanh', () => {
       thumbnailUrl: null,
       previewUrl: null,
       proxyStatus: null,
+      projectIds: ['project-1'],
       createdAt: '2026-12-10T00:00:00.000Z',
     });
 

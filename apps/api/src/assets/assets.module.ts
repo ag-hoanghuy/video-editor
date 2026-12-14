@@ -12,6 +12,7 @@ import { AssetsController } from './assets.controller';
 import { AssetsService } from './assets.service';
 import { AssetUploadSessionEntity } from './entities/asset-upload-session.entity';
 import { AssetEntity } from './entities/asset.entity';
+import { ProjectAssetsController } from './project-assets.controller';
 
 @Module({
   imports: [
@@ -20,7 +21,7 @@ import { AssetEntity } from './entities/asset.entity';
     ProjectsModule,
     TypeOrmModule.forFeature([AssetEntity, AssetUploadSessionEntity]),
   ],
-  controllers: [AssetsController],
+  controllers: [AssetsController, ProjectAssetsController],
   providers: [
     {
       provide: ASSET_UPLOAD_CONFIG,

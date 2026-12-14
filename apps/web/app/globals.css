@@ -1005,11 +1005,14 @@ video:focus-visible,
   pointer-events: none;
 }
 
+/* Phủ cả vùng xem trước: khung xem trước rộng hết vùng nên nếu xếp cạnh nhau chữ bị ép thành cột hẹp. */
 .preview-empty {
-  position: relative;
+  position: absolute;
   z-index: 1;
+  inset: 0;
   display: flex;
   align-items: center;
+  justify-content: center;
   flex-direction: column;
   padding: 24px;
   color: var(--text-tertiary);
@@ -2075,4 +2078,67 @@ video:focus-visible,
 
 .preview-main-layer {
   pointer-events: auto;
+}
+
+/* Thư viện theo dự án: lấy tệp đã tải lên ở dự án khác. */
+.pick-project-assets-button {
+  flex: 0 0 auto;
+  margin-bottom: 10px;
+}
+
+.project-asset-picker {
+  display: grid;
+  max-height: 60vh;
+  gap: 14px;
+  overflow-y: auto;
+}
+
+.project-asset-group-title {
+  margin: 0 0 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.project-asset-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-asset-option {
+  width: 100%;
+  align-items: center;
+}
+
+.project-asset-option > span:last-child {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-asset-thumbnail {
+  display: grid;
+  width: 48px;
+  height: 28px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 4px;
+  background: var(--surface-raised) center / cover no-repeat;
+  color: var(--text-secondary);
+}
+
+.project-asset-name {
+  overflow: hidden;
+  flex: 1 1 auto;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-asset-meta,
+.project-asset-picker-message {
+  color: var(--text-tertiary);
+  font-size: 0.74rem;
 }

@@ -6,13 +6,14 @@ import type {
   GetAssetPlaybackUrlResponse,
   ListAssetsResponse,
 } from '@ag-go-video-editor/shared';
-import { Body, Controller, Delete, Get, HttpCode, Param, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { AssetUploadsService } from './asset-uploads.service';
 import { AssetsService } from './assets.service';
 import { AssetIdParamDto } from './dto/asset-id-param.dto';
 import { CreateAssetUploadPartUrlsDto } from './dto/create-asset-upload-part-urls.dto';
 import { CreateAssetUploadSessionDto } from './dto/create-asset-upload-session.dto';
 import { CreateAssetUploadUrlDto } from './dto/create-asset-upload-url.dto';
+import { ListAssetsQueryDto } from './dto/list-assets-query.dto';
 
 @Controller('api/assets')
 export class AssetsController {
@@ -22,8 +23,8 @@ export class AssetsController {
   ) {}
 
   @Get()
-  listAssets(): Promise<ListAssetsResponse> {
-    return this.assetsService.listAssets();
+  listAssets(@Query() query: ListAssetsQueryDto): Promise<ListAssetsResponse> {
+    return this.assetsService.listAssets(query.projectId);
   }
 
   @Post('upload-url')

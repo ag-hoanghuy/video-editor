@@ -16,9 +16,11 @@ import { randomUUID } from 'node:crypto';
 import { In, type Repository } from 'typeorm';
 import { AssetEntity } from '../assets/entities/asset.entity';
 import { getClipTimelineDuration } from '../project-export/clip-timing';
+import { ProjectAssetEntity } from './entities/project-asset.entity';
 import { ProjectEntity } from './entities/project.entity';
 
-export const defaultProjectName = 'Dự án chưa đặt tên';
+// Dự án mới không đặt tên thì đánh số tiếp theo ("Dự án 1", "Dự án 2"…) để không trùng tên.
+const numberedProjectName = /^Dự án (\d+)$/;
 export const mainProjectTrackId = 'main';
 
 // Trùng với độ dài clip tối thiểu ở web; cho sai số làm tròn số thực.
@@ -52,6 +54,8 @@ export class ProjectsService {
   constructor(
     @InjectRepository(ProjectEntity) private readonly projects: Repository<ProjectEntity>,
     @InjectRepository(AssetEntity) private readonly assets: Repository<AssetEntity>,
+    @InjectRepository(ProjectAssetEntity)
+    private readonly projectAssets: Repository<ProjectAssetEntity>,
   ) {}
 
   async listProjects(): Promise<ListProjectsResponse> {
@@ -63,7 +67,7 @@ export class ProjectsService {
     const project = await this.projects.save(
       this.projects.create({
         id: randomUUID(),
-        name: name?.trim() || defaultProjectName,
+        name: name?.trim() || (await this.getNextProjectName()),
         timeline: createEmptyTimeline(),
         version: 1,
       }),
@@ -90,7 +94,7 @@ export class ProjectsService {
     }
 
     this.validateTimelineStructure(request.timeline);
-    await this.validateTimelineAssets(request.timeline);
+    await this.validateTimelineAssets(projectId, request.timeline);
 
     // Cập nhật có điều kiện theo version: hai lần lưu cùng lúc thì chỉ một lần thành công.
     const result = await this.projects.update(
@@ -116,6 +120,75 @@ export class ProjectsService {
       .getMany();
 
     return projects.map((project) => project.name);
+  }
+
+  async assertProjectExists(projectId: string): Promise<void> {
+    await this.findProject(projectId);
+  }
+
+  async listProjectAssetIds(projectId: string): Promise<string[]> {
+    await this.findProject(projectId);
+    const links = await this.projectAssets.findBy({ projectId });
+    return links.map((link) => link.assetId);
+  }
+
+  // Dự án chứa từng tệp, để thư viện biết tệp nào lấy được từ dự án khác.
+  async findAssetProjectIds(assetIds: readonly string[]): Promise<Map<string, string[]>> {
+    const links =
+      assetIds.length > 0 ? await this.projectAssets.findBy({ assetId: In([...assetIds]) }) : [];
+    const result = new Map<string, string[]>(assetIds.map((assetId) => [assetId, []]));
+
+    for (const link of links) {
+      result.get(link.assetId)?.push(link.projectId);
+    }
+
+    return result;
+  }
+
+  async addAssetsToProject(projectId: string, assetIds: readonly string[]): Promise<void> {
+    await this.findProject(projectId);
+    const uniqueIds = [...new Set(assetIds)];
+    const assets = await this.assets.findBy({ id: In(uniqueIds) });
+
+    if (assets.length !== uniqueIds.length) {
+      throw new NotFoundException('Không tìm thấy tệp phương tiện.');
+    }
+
+    const existing = new Set(
+      (await this.projectAssets.findBy({ projectId, assetId: In(uniqueIds) })).map(
+        (link) => link.assetId,
+      ),
+    );
+    const missing = uniqueIds.filter((assetId) => !existing.has(assetId));
+
+    if (missing.length > 0) {
+      await this.projectAssets.save(
+        missing.map((assetId) => this.projectAssets.create({ projectId, assetId })),
+      );
+    }
+  }
+
+  // Gỡ tệp khỏi thư viện dự án; trả về số dự án còn giữ tệp (0 thì có thể xóa hẳn tệp).
+  async removeAssetFromProject(projectId: string, assetId: string): Promise<number> {
+    const project = await this.findProject(projectId);
+    const isUsed = project.timeline.tracks.some((track) =>
+      track.clips.some((clip) => clip.assetId === assetId),
+    );
+
+    if (isUsed) {
+      throw new ConflictException('Tệp đang được dùng trên dòng thời gian của dự án này.');
+    }
+
+    await this.projectAssets.delete({ projectId, assetId });
+    return this.projectAssets.countBy({ assetId });
+  }
+
+  private async getNextProjectName(): Promise<string> {
+    const projects = await this.projects.find({ select: { name: true } });
+    const numbers = projects.map((project) =>
+      Number(numberedProjectName.exec(project.name)?.[1] ?? 0),
+    );
+    return `Dự án ${Math.max(0, ...numbers) + 1}`;
   }
 
   private async findProject(projectId: string): Promise<ProjectEntity> {
@@ -173,7 +246,11 @@ export class ProjectsService {
     }
   }
 
-  private async validateTimelineAssets(timeline: ProjectTimeline): Promise<void> {
+  // Clip chỉ dùng được tệp đã tải xong và nằm trong thư viện của chính dự án.
+  private async validateTimelineAssets(
+    projectId: string,
+    timeline: ProjectTimeline,
+  ): Promise<void> {
     const clips = timeline.tracks
       .flatMap((track) => track.clips)
       .filter((clip) => clip.kind !== 'text');
@@ -184,14 +261,21 @@ export class ProjectsService {
     }
 
     const assets = await this.assets.findBy({ id: In(assetIds), status: 'ready' });
-    const assetKinds = new Map(assets.map((asset) => [asset.id, asset.kind]));
+    const linked = new Set(
+      (await this.projectAssets.findBy({ projectId, assetId: In(assetIds) })).map(
+        (link) => link.assetId,
+      ),
+    );
+    const assetKinds = new Map(
+      assets.filter((asset) => linked.has(asset.id)).map((asset) => [asset.id, asset.kind]),
+    );
 
     for (const clip of clips) {
       const kind = assetKinds.get(clip.assetId ?? '');
 
       if (!kind) {
         throw new BadRequestException(
-          'Dự án dùng tệp không còn trong thư viện hoặc chưa tải lên xong.',
+          'Dự án dùng tệp không có trong thư viện của dự án hoặc chưa tải lên xong.',
         );
       }
 

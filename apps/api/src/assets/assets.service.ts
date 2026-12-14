@@ -2,12 +2,13 @@ import type {
   CreateAssetUploadUrlResponse,
   GetAssetPlaybackUrlResponse,
   ListAssetsResponse,
+  RemoveProjectAssetResponse,
   VideoContentType,
 } from '@ag-go-video-editor/shared';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
-import type { Repository } from 'typeorm';
+import { In, type Repository } from 'typeorm';
 import { ProjectsService } from '../projects/projects.service';
 import { StorageService } from '../storage/storage.service';
 import { createOriginalAssetObjectKey } from './asset-object-key';
@@ -53,14 +54,38 @@ export class AssetsService {
     };
   }
 
-  async listAssets(): Promise<ListAssetsResponse> {
-    const assets = await this.assets.find({ order: { createdAt: 'ASC' } });
+  // Có projectId: thư viện của dự án đó; không có: mọi tệp (để lấy tệp từ dự án khác).
+  async listAssets(projectId?: string): Promise<ListAssetsResponse> {
+    const assets = await this.assets.find({
+      ...(projectId
+        ? { where: { id: In(await this.projectsService.listProjectAssetIds(projectId)) } }
+        : {}),
+      order: { createdAt: 'ASC' },
+    });
+    const projectIds = await this.projectsService.findAssetProjectIds(
+      assets.map((asset) => asset.id),
+    );
 
     return {
       assets: await Promise.all(
-        assets.map((asset) => createAssetResponse(asset, this.storageService)),
+        assets.map((asset) =>
+          createAssetResponse(asset, this.storageService, projectIds.get(asset.id) ?? []),
+        ),
       ),
     };
+  }
+
+  // Gỡ khỏi thư viện dự án; không còn dự án nào giữ thì xóa hẳn tệp khỏi kho lưu trữ.
+  async removeFromProject(projectId: string, assetId: string): Promise<RemoveProjectAssetResponse> {
+    await this.findAsset(assetId);
+    const remainingProjects = await this.projectsService.removeAssetFromProject(projectId, assetId);
+
+    if (remainingProjects > 0) {
+      return { deleted: false };
+    }
+
+    await this.deleteAsset(assetId);
+    return { deleted: true };
   }
 
   async deleteAsset(assetId: string): Promise<void> {

@@ -23,6 +23,8 @@ export interface CreateAssetUploadSessionRequest {
   contentType: AssetContentType;
   sizeBytes: number;
   fingerprint: string;
+  // Dự án nhận tệp: mỗi dự án có thư viện riêng.
+  projectId: string;
 }
 
 export interface AssetUploadSessionResponse {
@@ -64,11 +66,23 @@ export interface AssetResponse {
   thumbnailUrl: string | null;
   previewUrl: string | null;
   proxyStatus: AssetProxyStatus | null;
+  // Các dự án có tệp này trong thư viện.
+  projectIds: string[];
   createdAt: string;
 }
 
 export interface ListAssetsResponse {
   assets: AssetResponse[];
+}
+
+// Thêm tệp đã tải lên (ở dự án khác) vào thư viện dự án, không tải lại.
+export interface AddProjectAssetsRequest {
+  assetIds: string[];
+}
+
+// deleted: tệp không còn dự án nào giữ nên đã xóa hẳn khỏi kho lưu trữ.
+export interface RemoveProjectAssetResponse {
+  deleted: boolean;
 }
 
 export interface CreateAssetUploadUrlResponse {
