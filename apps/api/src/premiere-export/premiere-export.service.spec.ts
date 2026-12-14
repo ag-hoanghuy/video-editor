@@ -38,11 +38,41 @@ const timeline: ProjectTimeline = {
   ],
 };
 
-function setup(probe: () => Promise<MediaAudioInfo | null>, assets: AssetEntity[] = [videoAsset]) {
+const timelineWithText: ProjectTimeline = {
+  tracks: [
+    ...timeline.tracks,
+    {
+      id: 'text',
+      muted: false,
+      clips: [
+        {
+          id: 'b',
+          kind: 'text',
+          start: 0,
+          trimStart: 0,
+          trimEnd: 2,
+          text: {
+            content: 'Xin chào',
+            size: 10,
+            color: '#FFFFFF',
+            bold: false,
+            font: 'montserrat',
+          },
+        },
+      ],
+    },
+  ],
+};
+
+function setup(
+  probe: () => Promise<MediaAudioInfo | null>,
+  assets: AssetEntity[] = [videoAsset],
+  projectTimeline: ProjectTimeline = timeline,
+) {
   const opened: string[] = [];
   const projectsService = {
     getProject: async (id: string) =>
-      ({ id, name: 'Phim thử', timeline }) as unknown as ProjectResponse,
+      ({ id, name: 'Phim thử', timeline: projectTimeline }) as unknown as ProjectResponse,
   };
   const assetRepository = {
     findBy: async () => assets.filter((asset) => asset.status === 'ready'),
@@ -53,6 +83,7 @@ function setup(probe: () => Promise<MediaAudioInfo | null>, assets: AssetEntity[
       opened.push(key);
       return Readable.from([videoBytes]);
     },
+    createPresignedContentUrl: async (key: string) => `https://r2.example.invalid/${key}?signed`,
   };
   const exportSources = new ProjectExportSourcesService(
     projectsService as unknown as ProjectsService,
@@ -106,6 +137,39 @@ describe('PremiereExportService', () => {
 
     expect(xml).toContain('<clipitem id="clipitem-1">');
     expect(xml).not.toContain('<sourcetrack>');
+  });
+
+  it('gói cho trình duyệt: cùng đường dẫn như ZIP, kèm font đã dùng, media là URL ký tới R2', async () => {
+    const { opened, service } = setup(
+      async () => ({ channels: 2, sampleRate: 48000 }),
+      [videoAsset],
+      timelineWithText,
+    );
+
+    const exportPackage = await service.createPackage(projectId);
+    const entries = await readZip((await service.createExport(projectId)).stream);
+
+    expect(exportPackage.fileName).toBe('Phim_thu-5cbf2d54-Premiere.zip');
+    expect(
+      [
+        ...exportPackage.files.map((file) => file.path),
+        ...exportPackage.media.map((item) => item.path),
+      ].sort(),
+    ).toEqual([...entries.keys()].sort());
+    expect(exportPackage.files.map((file) => file.path)).toContain(
+      'Phim_thu-5cbf2d54/fonts/Montserrat-Regular.ttf',
+    );
+    for (const file of exportPackage.files) {
+      expect(Buffer.from(file.contentBase64, 'base64').equals(entries.get(file.path)!)).toBe(true);
+    }
+    expect(exportPackage.media).toEqual([
+      {
+        path: 'Phim_thu-5cbf2d54/media/clip-8a199cbc.mp4',
+        url: `https://r2.example.invalid/${videoAsset.storageKey}?signed`,
+        sizeBytes: videoBytes.length,
+      },
+    ]);
+    expect(opened).toEqual([videoAsset.storageKey]);
   });
 
   it('kiểm tra trước báo lỗi tiếng Việt khi tệp không còn sẵn sàng', async () => {

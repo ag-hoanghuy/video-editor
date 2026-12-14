@@ -2,24 +2,17 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Readable } from 'node:stream';
+import type { ProjectExportPackageResponse } from '@ag-go-video-editor/shared';
 import type { AssetEntity } from '../assets/entities/asset.entity';
 import { FfmpegService } from '../ffmpeg/ffmpeg.service';
-import { ProjectExportSourcesService } from '../project-export/project-export-sources.service';
+import {
+  ProjectExportSourcesService,
+  type ExportPackage,
+  type ExportPackageFile,
+} from '../project-export/project-export-sources.service';
 import { StorageService } from '../storage/storage.service';
 import { toCapcutTimeline } from './capcut-timeline';
-import {
-  CapcutExportError,
-  exportCapcutZip,
-  validateTimeline,
-  type MediaSource,
-  type Timeline,
-} from './core';
-
-export interface CapcutExportFile {
-  fileName: string;
-  stream: Readable;
-}
+import { buildCapcutPackage, CapcutExportError, validateTimeline, type Timeline } from './core';
 
 interface PreparedExport {
   timeline: Timeline;
@@ -47,17 +40,16 @@ export class CapcutExportService {
     await this.prepareExport(projectId);
   }
 
-  async createExport(projectId: string, signal?: AbortSignal): Promise<CapcutExportFile> {
-    const { timeline, assets } = await this.prepareExport(projectId);
-    const cover = await this.createCover(timeline, assets);
-    const sources: Readable[] = [];
-    const stream = await exportCapcutZip(timeline, {
-      cover,
-      mediaSource: this.createMediaSource(timeline, assets, sources),
-    });
-    this.exportSources.guardPackageStream(stream, sources, signal, `Dự án ${projectId} (CapCut)`);
+  async createExport(projectId: string, signal?: AbortSignal): Promise<ExportPackageFile> {
+    return this.exportSources.createPackageStream(
+      await this.buildPackage(projectId),
+      signal,
+      `Dự án ${projectId} (CapCut)`,
+    );
+  }
 
-    return { fileName: `${timeline.name}.zip`, stream };
+  async createPackage(projectId: string): Promise<ProjectExportPackageResponse> {
+    return this.exportSources.createPackageResponse(await this.buildPackage(projectId));
   }
 
   private async prepareExport(projectId: string): Promise<PreparedExport> {
@@ -76,11 +68,8 @@ export class CapcutExportService {
     }
   }
 
-  private createMediaSource(
-    timeline: Timeline,
-    assets: Map<string, AssetEntity>,
-    openedSources: Readable[],
-  ): MediaSource {
+  private async buildPackage(projectId: string): Promise<ExportPackage> {
+    const { timeline, assets } = await this.prepareExport(projectId);
     const assetsByFile = new Map(
       timeline.assets.flatMap((item) => {
         const asset = assets.get(item.id);
@@ -96,10 +85,15 @@ export class CapcutExportService {
 
       return asset;
     };
+    const capcutPackage = await buildCapcutPackage(timeline, {
+      cover: await this.createCover(timeline, assets),
+      mediaSource: { size: async (file) => Number(findAsset(file).sizeBytes) },
+    });
 
     return {
-      size: async (file) => Number(findAsset(file).sizeBytes),
-      open: (file) => this.exportSources.openAssetStream(findAsset(file), openedSources),
+      fileName: `${timeline.name}.zip`,
+      files: capcutPackage.files,
+      media: capcutPackage.media.map((item) => ({ path: item.path, asset: findAsset(item.file) })),
     };
   }
 

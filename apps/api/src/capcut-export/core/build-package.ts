@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
-import type { Readable } from 'node:stream';
-import archiver from 'archiver';
 import { assignMaterialIds, buildDraftContent, buildDraftMeta } from './build-draft';
 import { COVER_FILE, MEDIA_DIR } from './config';
-import { ExportOptions, Timeline } from './types';
+import { CapcutPackage, ExportOptions, Timeline } from './types';
 import { validateTimeline } from './validate';
 
 function guideText(name: string): string {
@@ -29,15 +27,15 @@ function guideText(name: string): string {
 }
 
 /**
- * Kiểm tra timeline rồi trả về stream ZIP:
+ * Kiểm tra timeline rồi trả về danh sách tệp của gói:
  *   HUONG-DAN.txt
  *   <name>/draft_content.json, draft_meta_info.json, draft_cover.jpg, media/<file>
- * Ném CapcutExportError (trước khi tạo stream) nếu timeline hoặc media không hợp lệ.
+ * Ném CapcutExportError nếu timeline hoặc media không hợp lệ.
  */
-export async function exportCapcutZip(
+export async function buildCapcutPackage(
   timeline: Timeline,
   options: ExportOptions,
-): Promise<Readable> {
+): Promise<CapcutPackage> {
   validateTimeline(timeline);
 
   const newId = options.idGenerator ?? (() => randomUUID().toUpperCase());
@@ -46,21 +44,18 @@ export async function exportCapcutZip(
 
   const ctx = { draftId: newId(), nowUs: options.nowUs ?? Date.now() * 1000, newId, mediaBytes };
   const materialIds = assignMaterialIds(timeline, newId);
-  const content = buildDraftContent(timeline, ctx, materialIds);
-  const meta = buildDraftMeta(timeline, ctx, materialIds);
-
   const root = timeline.name;
-  const archive = archiver('zip', { zlib: { level: 9 } });
-  archive.append(guideText(root), { name: 'HUONG-DAN.txt' });
-  archive.append(content, { name: `${root}/draft_content.json` });
-  archive.append(meta, { name: `${root}/draft_meta_info.json` });
-  archive.append(options.cover, { name: `${root}/${COVER_FILE}` });
-  for (const asset of timeline.assets) {
-    archive.append(options.mediaSource.open(asset.file), {
-      name: `${root}/${MEDIA_DIR}/${posix.basename(asset.file)}`,
-      store: true,
-    });
-  }
-  archive.finalize().catch((error: Error) => archive.destroy(error));
-  return archive;
+
+  return {
+    files: [
+      { path: 'HUONG-DAN.txt', data: guideText(root) },
+      { path: `${root}/draft_content.json`, data: buildDraftContent(timeline, ctx, materialIds) },
+      { path: `${root}/draft_meta_info.json`, data: buildDraftMeta(timeline, ctx, materialIds) },
+      { path: `${root}/${COVER_FILE}`, data: options.cover },
+    ],
+    media: timeline.assets.map((asset) => ({
+      path: `${root}/${MEDIA_DIR}/${posix.basename(asset.file)}`,
+      file: asset.file,
+    })),
+  };
 }

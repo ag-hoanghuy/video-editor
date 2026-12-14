@@ -2067,6 +2067,7 @@ export function LocalVideoEditor() {
             <div className="editor-topbar-end">
               <ExportMenu
                 projectId={projectPersistence.projectId}
+                projectName={projectPersistence.projectName}
                 hasClips={hasTimelineClips}
                 canvas={canvas}
                 durationSeconds={timelineDuration}

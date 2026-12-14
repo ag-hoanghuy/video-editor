@@ -146,6 +146,24 @@ export interface ProjectRenderResponse {
   error: string | null;
 }
 
+// Gói CapCut/Premiere để trình duyệt tự ghép ZIP: tệp nhỏ gửi kèm, media tải thẳng từ R2 qua URL ký.
+export interface ProjectExportPackageFile {
+  path: string;
+  contentBase64: string;
+}
+
+export interface ProjectExportPackageMedia {
+  path: string;
+  url: string;
+  sizeBytes: number;
+}
+
+export interface ProjectExportPackageResponse {
+  fileName: string;
+  files: ProjectExportPackageFile[];
+  media: ProjectExportPackageMedia[];
+}
+
 export type ProjectClipKind = 'video' | 'image' | 'text' | 'audio';
 // Track không ghi kind là track hình (video/ảnh/chữ); track âm thanh chỉ chứa clip âm thanh.
 export type ProjectTrackKind = 'audio';

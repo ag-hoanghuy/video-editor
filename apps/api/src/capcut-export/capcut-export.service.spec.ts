@@ -71,6 +71,7 @@ function setup(
       opened.push(key);
       return openSource();
     },
+    createPresignedContentUrl: async (key: string) => `https://r2.example.invalid/${key}?signed`,
   };
   const ffmpegService = {
     createBlankImage: async (options: { outputPath: string; width: number; height: number }) => {
@@ -153,6 +154,32 @@ describe('CapcutExportService', () => {
       file.stream.emit('error', new Error('aborted'));
       file.stream.emit('error', new Error('aborted'));
     }).not.toThrow();
+  });
+
+  it('gói cho trình duyệt: cùng đường dẫn và nội dung tệp nhỏ như ZIP, media là URL ký tới R2', async () => {
+    const { opened, service } = setup(videoTimeline());
+
+    const exportPackage = await service.createPackage(projectId);
+    const zip = await readZip((await service.createExport(projectId)).stream);
+
+    expect(exportPackage.fileName).toBe('Phim_thu-5cbf2d54.zip');
+    expect([
+      ...exportPackage.files.map((file) => file.path),
+      ...exportPackage.media.map((item) => item.path),
+    ]).toEqual([...zip.keys()]);
+    expect(exportPackage.media).toEqual([
+      {
+        path: 'Phim_thu-5cbf2d54/media/clip-8a199cbc.mp4',
+        url: `https://r2.example.invalid/${videoAsset.storageKey}?signed`,
+        sizeBytes: videoBytes.length,
+      },
+    ]);
+    const guide = exportPackage.files.find((file) => file.path === 'HUONG-DAN.txt');
+    expect(Buffer.from(guide?.contentBase64 ?? '', 'base64')).toEqual(zip.get('HUONG-DAN.txt'));
+    const cover = exportPackage.files.find((file) => file.path.endsWith('draft_cover.jpg'));
+    expect(Buffer.from(cover?.contentBase64 ?? '', 'base64')).toEqual(thumbnailBytes);
+    // Chỉ ZIP máy chủ ghép mới mở luồng R2; gói cho trình duyệt không kéo media qua máy chủ.
+    expect(opened).toEqual([videoAsset.storageKey]);
   });
 
   it('kiểm tra trước báo lỗi tiếng Việt khi tệp không còn sẵn sàng', async () => {

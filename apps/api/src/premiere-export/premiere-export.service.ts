@@ -1,12 +1,14 @@
+import type { ProjectExportPackageResponse } from '@ag-go-video-editor/shared';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import archiver from 'archiver';
+import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import type { Readable } from 'node:stream';
 import type { AssetEntity } from '../assets/entities/asset.entity';
 import { FfmpegService, type MediaAudioInfo } from '../ffmpeg/ffmpeg.service';
 import { getEditorFontPackageFiles } from '../fonts/editor-fonts';
 import {
   ProjectExportSourcesService,
+  type ExportPackage,
+  type ExportPackageFile,
   type ExportProject,
 } from '../project-export/project-export-sources.service';
 import { StorageService } from '../storage/storage.service';
@@ -16,11 +18,6 @@ import {
   type PremiereSequence,
 } from './premiere-sequence';
 import { buildPremiereXml, premiereMediaDirectory } from './premiere-xml';
-
-export interface PremiereExportFile {
-  fileName: string;
-  stream: Readable;
-}
 
 const premiereFontsDirectory = 'fonts';
 
@@ -61,40 +58,41 @@ export class PremiereExportService {
     this.toSequence(await this.exportSources.loadProject(projectId), new Map());
   }
 
-  async createExport(projectId: string, signal?: AbortSignal): Promise<PremiereExportFile> {
-    const source = await this.exportSources.loadProject(projectId);
-    const sequence = this.toSequence(source, await this.probeAudio(source.assets));
-    const sources: Readable[] = [];
-    const archive = archiver('zip', { zlib: { level: 9 } });
-    const root = sequence.packageName;
-
-    archive.append(guideText(root), { name: 'HUONG-DAN.txt' });
-    archive.append(buildPremiereXml(sequence), { name: `${root}/${root}.xml` });
-
-    for (const item of sequence.media) {
-      const asset = source.assets.get(item.assetId);
-
-      if (asset) {
-        archive.append(this.exportSources.openAssetStream(asset, sources), {
-          name: `${root}/${premiereMediaDirectory}/${item.file}`,
-          store: true,
-        });
-      }
-    }
-
-    for (const file of getEditorFontPackageFiles(getSequenceFontIds(sequence))) {
-      archive.file(file, { name: `${root}/${premiereFontsDirectory}/${basename(file)}` });
-    }
-
-    void archive.finalize().catch((error: Error) => archive.destroy(error));
-    this.exportSources.guardPackageStream(
-      archive,
-      sources,
+  async createExport(projectId: string, signal?: AbortSignal): Promise<ExportPackageFile> {
+    return this.exportSources.createPackageStream(
+      await this.buildPackage(projectId),
       signal,
       `Dự án ${projectId} (Premiere)`,
     );
+  }
 
-    return { fileName: `${root}-Premiere.zip`, stream: archive };
+  async createPackage(projectId: string): Promise<ProjectExportPackageResponse> {
+    return this.exportSources.createPackageResponse(await this.buildPackage(projectId));
+  }
+
+  private async buildPackage(projectId: string): Promise<ExportPackage> {
+    const source = await this.exportSources.loadProject(projectId);
+    const sequence = this.toSequence(source, await this.probeAudio(source.assets));
+    const root = sequence.packageName;
+    const fonts = await Promise.all(
+      getEditorFontPackageFiles(getSequenceFontIds(sequence)).map(async (file) => ({
+        path: `${root}/${premiereFontsDirectory}/${basename(file)}`,
+        data: await readFile(file),
+      })),
+    );
+
+    return {
+      fileName: `${root}-Premiere.zip`,
+      files: [
+        { path: 'HUONG-DAN.txt', data: guideText(root) },
+        { path: `${root}/${root}.xml`, data: buildPremiereXml(sequence) },
+        ...fonts,
+      ],
+      media: sequence.media.flatMap((item) => {
+        const asset = source.assets.get(item.assetId);
+        return asset ? [{ path: `${root}/${premiereMediaDirectory}/${item.file}`, asset }] : [];
+      }),
+    };
   }
 
   private toSequence(

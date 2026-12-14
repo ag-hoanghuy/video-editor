@@ -1,5 +1,3 @@
-import type { Readable } from 'node:stream';
-
 /**
  * Timeline đầu vào (trung gian). Web chỉ cần chuyển timeline của mình sang dạng này.
  * Mọi mốc thời gian tính bằng mili-giây; module tự đổi sang micro-giây của CapCut.
@@ -133,10 +131,26 @@ export interface ClipLayout {
   flipVertical?: boolean;
 }
 
-/** Nguồn media. Web thật có thể cài bằng stream tải từ storage thay vì đọc đĩa. */
+/** Nguồn media: chỉ cần dung lượng để ghi vào draft, nội dung tệp do bên đóng gói tự lấy. */
 export interface MediaSource {
   size(file: string): Promise<number>;
-  open(file: string): Readable;
+}
+
+export interface CapcutPackageFile {
+  path: string;
+  data: Buffer | string;
+}
+
+export interface CapcutPackageMedia {
+  path: string;
+  /** Giá trị TimelineAsset.file để bên đóng gói tìm lại tệp gốc. */
+  file: string;
+}
+
+/** Danh sách tệp của gói CapCut; ZIP do máy chủ hoặc trình duyệt ghép theo đúng các đường dẫn này. */
+export interface CapcutPackage {
+  files: CapcutPackageFile[];
+  media: CapcutPackageMedia[];
 }
 
 export interface ExportOptions {
