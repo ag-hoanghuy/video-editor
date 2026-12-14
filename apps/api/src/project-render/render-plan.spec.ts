@@ -276,3 +276,118 @@ describe('toRenderPlan', () => {
     });
   });
 });
+
+describe('chuyển cảnh trong render plan', () => {
+  const sourceAssets = new Map<string, RenderSourceAsset>([
+    ['video', { id: 'video', kind: 'video', durationSeconds: 10 }],
+    ['image', { id: 'image', kind: 'image', durationSeconds: null }],
+  ]);
+  const plan = toRenderPlan(
+    {
+      tracks: [
+        {
+          id: 'main',
+          muted: false,
+          clips: [
+            {
+              id: 'a',
+              kind: 'video',
+              assetId: 'video',
+              start: 0,
+              trimStart: 0.2,
+              trimEnd: 4.2,
+              transition: { type: 'dissolve', duration: 1 },
+            },
+            {
+              id: 'b',
+              kind: 'video',
+              assetId: 'video',
+              start: 4,
+              trimStart: 8,
+              trimEnd: 10,
+              transition: { type: 'fade-black', duration: 5 },
+            },
+            {
+              id: 'c',
+              kind: 'image',
+              assetId: 'image',
+              start: 6,
+              trimStart: 0,
+              trimEnd: 3,
+              transition: { type: 'zoom', duration: 1 },
+            },
+          ],
+        },
+        {
+          id: 'overlay',
+          muted: false,
+          clips: [
+            {
+              id: 'd',
+              kind: 'video',
+              assetId: 'video',
+              start: 0,
+              trimStart: 0,
+              trimEnd: 2,
+              transition: { type: 'wipe', duration: 1 },
+            },
+          ],
+        },
+      ],
+    },
+    sourceAssets,
+    1080,
+  );
+  const [first, second, third] = plan.tracks[0]?.layers ?? [];
+
+  it('chồng hình: clip trước chạy thêm nửa chuyển cảnh, clip sau bắt đầu sớm nửa chuyển cảnh', () => {
+    expect(first).toMatchObject({
+      transitionOut: { type: 'dissolve', duration: 1 },
+      extension: { before: 0, after: 0.5, padBefore: 0, padAfter: 0 },
+    });
+  });
+
+  it('thiếu nguồn hai đầu thì đứng khung (pad) phần còn thiếu', () => {
+    // b bắt đầu ở giây 8 của nguồn 10 giây: đủ 0,5 giây phía trước, không còn nguồn phía sau.
+    expect(second).toMatchObject({ extension: { before: 0.5, padBefore: 0 } });
+    const shortHead = toRenderPlan(
+      {
+        tracks: [
+          {
+            id: 'main',
+            muted: false,
+            clips: [
+              {
+                id: 'a',
+                kind: 'video',
+                assetId: 'video',
+                start: 0,
+                trimStart: 0,
+                trimEnd: 2,
+                transition: { type: 'slide', duration: 1 },
+              },
+              { id: 'b', kind: 'video', assetId: 'video', start: 2, trimStart: 0.2, trimEnd: 2 },
+            ],
+          },
+        ],
+      },
+      sourceAssets,
+      1080,
+    );
+    // Clip sau dài 1,8 giây nên chuyển cảnh kẹp còn 0,9 giây; chỉ có 0,2 giây nguồn phía trước.
+    const head = shortHead.tracks[0]?.layers[1];
+    const extension = head?.type === 'media' ? head.extension : undefined;
+    expect(extension?.before).toBeCloseTo(0.45);
+    expect(extension?.padBefore).toBeCloseTo(0.25);
+    expect(extension?.after).toBe(0);
+  });
+
+  it('mờ qua màu kẹp theo nửa clip ngắn hơn và không chạy thêm nguồn; clip cuối, track phủ bỏ chuyển cảnh', () => {
+    expect(second).toMatchObject({ transitionOut: { type: 'fade-black', duration: 1 } });
+    expect(second?.type === 'media' ? second.extension?.after : undefined).toBe(0);
+    expect(third?.type === 'media' ? third.transitionOut : 'x').toBeUndefined();
+    expect(third?.type === 'media' ? third.extension : 'x').toBeUndefined();
+    const overlay = plan.tracks[1]?.layers[0];
+    expect(overlay?.type === 'media' ? overlay.transitionOut : 'x').toBeUndefined();
+  });
+});

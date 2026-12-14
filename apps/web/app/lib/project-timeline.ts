@@ -30,6 +30,7 @@ export function toProjectTimeline(
       ...(clip.volume !== undefined ? { volume: clip.volume } : {}),
       ...(clip.fadeIn ? { fadeIn: clip.fadeIn } : {}),
       ...(clip.fadeOut ? { fadeOut: clip.fadeOut } : {}),
+      ...(clip.transition ? { transition: clip.transition } : {}),
     };
 
     if (clip.kind === 'text') {
@@ -74,6 +75,7 @@ function fromProjectClip(clip: ProjectTimelineClip): TimelineClip {
     ...(clip.volume !== undefined ? { volume: clip.volume } : {}),
     ...(clip.fadeIn !== undefined ? { fadeIn: clip.fadeIn } : {}),
     ...(clip.fadeOut !== undefined ? { fadeOut: clip.fadeOut } : {}),
+    ...(clip.transition ? { transition: clip.transition } : {}),
   };
 }
 

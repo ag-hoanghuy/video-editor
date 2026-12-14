@@ -1,13 +1,20 @@
-import type {
-  ProjectCanvas,
-  ProjectClipKind,
-  ProjectClipTransform,
-  ProjectTextStyle,
-  ProjectTimeline,
-  ProjectTimelineClip,
-  ProjectTimelineTrack,
-  ProjectTrackKind,
-  SaveProjectRequest,
+import {
+  minimumTransitionDuration,
+  projectTextFonts,
+  projectTransitionTypes,
+  type ProjectCanvas,
+  type ProjectClipKind,
+  type ProjectClipTransform,
+  type ProjectClipTransition,
+  type ProjectTransitionType,
+  type ProjectTextAlign,
+  type ProjectTextCase,
+  type ProjectTextStyle,
+  type ProjectTimeline,
+  type ProjectTimelineClip,
+  type ProjectTimelineTrack,
+  type ProjectTrackKind,
+  type SaveProjectRequest,
 } from '@ag-go-video-editor/shared';
 import { Type } from 'class-transformer';
 import {
@@ -37,6 +44,9 @@ const maximumFadeSeconds = 10;
 const minimumClipSpeed = 0.1;
 const maximumClipSpeed = 10;
 const finiteNumber = { allowInfinity: false, allowNaN: false };
+const textFontIds = projectTextFonts.map((font) => font.id);
+const textAligns: ProjectTextAlign[] = ['left', 'center', 'right'];
+const textCases: ProjectTextCase[] = ['none', 'upper', 'lower', 'title'];
 
 export class ProjectClipTransformDto implements ProjectClipTransform {
   @IsNumber(finiteNumber, { message: 'scale phải là số.' })
@@ -90,6 +100,50 @@ export class ProjectTextStyleDto implements ProjectTextStyle {
 
   @IsBoolean({ message: 'bold phải là true hoặc false.' })
   bold!: boolean;
+
+  @IsOptional()
+  @IsIn(textFontIds, { message: 'Font chữ không có trong danh sách.' })
+  font?: string;
+
+  @IsOptional()
+  @IsBoolean({ message: 'italic phải là true hoặc false.' })
+  italic?: boolean;
+
+  @IsOptional()
+  @IsBoolean({ message: 'underline phải là true hoặc false.' })
+  underline?: boolean;
+
+  @IsOptional()
+  @IsIn(textAligns, { message: 'Căn lề phải là left, center hoặc right.' })
+  align?: ProjectTextAlign;
+
+  @IsOptional()
+  @IsIn(textCases, { message: 'Kiểu chữ hoa phải là none, upper, lower hoặc title.' })
+  textCase?: ProjectTextCase;
+
+  @IsOptional()
+  @IsNumber(finiteNumber, { message: 'Giãn dòng phải là số.' })
+  @Min(0.5, { message: 'Giãn dòng tối thiểu là 0,5.' })
+  @Max(3, { message: 'Giãn dòng tối đa là 3.' })
+  lineHeight?: number;
+
+  @IsOptional()
+  @Matches(/^#[0-9a-f]{6}$/i, { message: 'Màu viền phải có dạng #RRGGBB.' })
+  strokeColor?: string;
+
+  @IsOptional()
+  @IsNumber(finiteNumber, { message: 'Độ dày viền phải là số.' })
+  @Min(0, { message: 'Độ dày viền không được âm.' })
+  @Max(0.5, { message: 'Viền quá dày.' })
+  strokeWidth?: number;
+
+  @IsOptional()
+  @Matches(/^#[0-9a-f]{6}$/i, { message: 'Màu nền chữ phải có dạng #RRGGBB.' })
+  backgroundColor?: string;
+
+  @IsOptional()
+  @IsBoolean({ message: 'shadow phải là true hoặc false.' })
+  shadow?: boolean;
 }
 
 export class ProjectCanvasDto implements ProjectCanvas {
@@ -108,6 +162,17 @@ export class ProjectCanvasDto implements ProjectCanvas {
 const maximumTracks = 50;
 const maximumClipsPerTrack = 1000;
 const maximumTimelineSeconds = 24 * 60 * 60;
+
+// Độ dài tối đa phụ thuộc hai clip nên chỉ chặn giá trị vô lý; lúc xuất tự kẹp theo clip.
+export class ProjectClipTransitionDto implements ProjectClipTransition {
+  @IsIn([...projectTransitionTypes], { message: 'Loại chuyển cảnh không có trong danh sách.' })
+  type!: ProjectTransitionType;
+
+  @IsNumber(finiteNumber, { message: 'Thời lượng chuyển cảnh phải là số.' })
+  @Min(minimumTransitionDuration, { message: 'Chuyển cảnh ngắn nhất 0,1 giây.' })
+  @Max(maximumTimelineSeconds, { message: 'Chuyển cảnh quá dài.' })
+  duration!: number;
+}
 
 export class ProjectTimelineClipDto implements ProjectTimelineClip {
   @IsString({ message: 'id của clip phải là chuỗi.' })
@@ -169,6 +234,11 @@ export class ProjectTimelineClipDto implements ProjectTimelineClip {
   @Min(0, { message: 'Fade out không được âm.' })
   @Max(maximumFadeSeconds, { message: `Fade out tối đa ${maximumFadeSeconds} giây.` })
   fadeOut?: number;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ProjectClipTransitionDto)
+  transition?: ProjectClipTransitionDto;
 }
 
 export class ProjectTimelineTrackDto implements ProjectTimelineTrack {

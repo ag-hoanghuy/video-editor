@@ -260,3 +260,27 @@ describe('timeline history cleanup', () => {
     expect(selected.past).toEqual([]);
   });
 });
+
+describe('chuyển cảnh trong lịch sử', () => {
+  it('thêm, đổi độ dài chuyển cảnh là một bước hoàn tác; gán lại y hệt thì không ghi', () => {
+    const initial = createTimelineHistoryState(snapshot([clipA, clipB]));
+    const withTransition = { ...clipA, transition: { type: 'dissolve' as const, duration: 0.5 } };
+    const added = commitTimelineEdit(initial, snapshot([withTransition, clipB]));
+    const same = commitTimelineEdit(
+      added,
+      snapshot([{ ...withTransition, transition: { type: 'dissolve', duration: 0.5 } }, clipB]),
+    );
+    const longer = commitTimelineEdit(
+      added,
+      snapshot([{ ...clipA, transition: { type: 'dissolve', duration: 1 } }, clipB]),
+    );
+
+    expect(added.past).toHaveLength(1);
+    expect(same.past).toHaveLength(1);
+    expect(longer.past).toHaveLength(2);
+    expect(mainClips(undoTimelineEdit(longer))[0]?.transition).toEqual({
+      type: 'dissolve',
+      duration: 0.5,
+    });
+  });
+});

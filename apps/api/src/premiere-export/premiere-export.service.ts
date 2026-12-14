@@ -1,8 +1,10 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import archiver from 'archiver';
+import { basename } from 'node:path';
 import type { Readable } from 'node:stream';
 import type { AssetEntity } from '../assets/entities/asset.entity';
 import { FfmpegService, type MediaAudioInfo } from '../ffmpeg/ffmpeg.service';
+import { getEditorFontPackageFiles } from '../fonts/editor-fonts';
 import {
   ProjectExportSourcesService,
   type ExportProject,
@@ -18,6 +20,14 @@ import { buildPremiereXml, premiereMediaDirectory } from './premiere-xml';
 export interface PremiereExportFile {
   fileName: string;
   stream: Readable;
+}
+
+const premiereFontsDirectory = 'fonts';
+
+function getSequenceFontIds(sequence: PremiereSequence): string[] {
+  return sequence.tracks.flatMap((track) =>
+    track.items.flatMap((item) => (item.type === 'text' && item.text.font ? [item.text.font] : [])),
+  );
 }
 
 function guideText(packageName: string): string {
@@ -70,6 +80,10 @@ export class PremiereExportService {
           store: true,
         });
       }
+    }
+
+    for (const file of getEditorFontPackageFiles(getSequenceFontIds(sequence))) {
+      archive.file(file, { name: `${root}/${premiereFontsDirectory}/${basename(file)}` });
     }
 
     void archive.finalize().catch((error: Error) => archive.destroy(error));

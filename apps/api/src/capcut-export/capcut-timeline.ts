@@ -1,8 +1,13 @@
-import type {
-  ProjectCanvas,
-  ProjectClipTransform,
-  ProjectTimeline,
-  ProjectTimelineClip,
+import {
+  applyProjectTextCase,
+  clampTransitionDuration,
+  defaultTextLineHeight,
+  type ProjectCanvas,
+  type ProjectClipTransform,
+  type ProjectTextStyle,
+  type ProjectTimeline,
+  type ProjectTimelineClip,
+  type ProjectTransitionType,
 } from '@ag-go-video-editor/shared';
 import type { AssetEntity } from '../assets/entities/asset.entity';
 import { getClipAudioSettings } from '../project-export/clip-audio';
@@ -11,8 +16,10 @@ import { toExportMediaFile, toExportProjectName } from '../project-export/export
 import {
   CapcutExportError,
   type ClipLayout,
+  type ClipTransition,
   type MediaClip,
   type TextClip,
+  type TextFont,
   type Timeline,
   type TimelineAsset,
   type TimelineTrack,
@@ -32,6 +39,91 @@ interface CapcutSourceProject {
 const capcutFps = 30;
 const defaultCanvas: ProjectCanvas = { width: 1920, height: 1080 };
 const toMs = (seconds: number): number => Math.round(seconds * 1000);
+
+const classicCategory = { categoryId: '2037709433', categoryName: 'Classic' };
+const searchCategory = { categoryId: '123456', categoryName: 'heycan_search_transition' };
+
+// Hiệu ứng miễn phí gần nhất trong thư viện CapCut 9.9.0.4252 (lấy mẫu khi CapCut tự lưu draft).
+const capcutTransitions: Record<ProjectTransitionType, Omit<ClipTransition, 'durationMs'>> = {
+  dissolve: { name: 'Mix', effectId: '6724845717472416269', isOverlap: true, ...classicCategory },
+  'fade-black': {
+    name: 'Black Fade',
+    effectId: '6724239388189921806',
+    isOverlap: false,
+    ...classicCategory,
+  },
+  'fade-white': {
+    name: 'White Flash',
+    effectId: '6724845376098013708',
+    isOverlap: false,
+    ...searchCategory,
+  },
+  slide: { name: 'Left', effectId: '6724227717195108867', isOverlap: false, ...searchCategory },
+  wipe: { name: 'Right Wipe', effectId: '7622987687233948935', isOverlap: true, ...searchCategory },
+  zoom: { name: 'Pull in', effectId: '6724226861666144779', isOverlap: false, ...searchCategory },
+};
+
+/*
+ * Font cùng tên trong thư viện CapCut (CapCut bỏ qua font_path trỏ tới tệp TTF kèm gói, đã thử).
+ * Be Vietnam Pro, Roboto, Lora không có bản tương ứng; Playfair Display của CapCut tải về nhưng không áp
+ * được từ draft (đã thử trên 9.9.0.4252) nên các font này dùng font mặc định của CapCut.
+ */
+const capcutFonts: Partial<Record<string, TextFont>> = {
+  montserrat: { resourceId: '7540633113777540353', title: 'Montserrat' },
+  'dancing-script': { resourceId: '7548731491639889153', title: 'DancingScript' },
+  bungee: { resourceId: '7533527101870214401', title: 'Bungee-Rg' },
+  pacifico: { resourceId: '7533516517523115281', title: 'Pacifico-Rg' },
+};
+
+/*
+ * Kiểu chữ: chữ hoa áp sẵn vào nội dung (nút Aa của CapCut làm hỏng chữ tiếng Việt). Giãn dòng quy
+ * đổi gần đúng: CapCut mặc định 0,02 ứng với 1,2 lần cỡ chữ của web.
+ */
+function toTextStyle(text: ProjectTextStyle): Omit<TextClip, 'startMs' | 'durationMs' | 'layout'> {
+  const font = text.font ? capcutFonts[text.font] : undefined;
+  const lineHeight = text.lineHeight ?? defaultTextLineHeight;
+
+  return {
+    text: applyProjectTextCase(text.content, text.textCase),
+    size: text.size,
+    color: text.color.toUpperCase(),
+    bold: text.bold,
+    ...(text.italic ? { italic: true } : {}),
+    ...(text.underline ? { underline: true } : {}),
+    ...(text.align && text.align !== 'center' ? { align: text.align } : {}),
+    ...(lineHeight !== defaultTextLineHeight
+      ? { lineSpacing: Number((0.02 + lineHeight - defaultTextLineHeight).toFixed(3)) }
+      : {}),
+    ...(text.strokeColor && text.strokeWidth
+      ? { stroke: { color: text.strokeColor.toUpperCase(), width: text.strokeWidth } }
+      : {}),
+    ...(text.backgroundColor ? { backgroundColor: text.backgroundColor.toUpperCase() } : {}),
+    ...(text.shadow ? { shadow: true } : {}),
+    ...(font ? { font } : {}),
+  };
+}
+
+// Chuyển cảnh chỉ giữ giữa hai clip liền nhau của track chính, độ dài kẹp theo hai clip.
+function attachTransitions(clips: MediaClip[], sources: readonly ProjectTimelineClip[]): void {
+  clips.forEach((clip, index) => {
+    const next = clips[index + 1];
+    const transition = sources[index]?.transition;
+
+    if (!next || !transition || clip.startMs + clip.durationMs !== next.startMs) {
+      return;
+    }
+
+    const duration = clampTransitionDuration(
+      transition.duration,
+      clip.durationMs / 1000,
+      next.durationMs / 1000,
+    );
+
+    if (duration !== null) {
+      clip.transition = { ...capcutTransitions[transition.type], durationMs: toMs(duration) };
+    }
+  });
+}
 
 function toTimelineAsset(asset: CapcutSourceAsset): TimelineAsset {
   if (asset.kind === 'audio') {
@@ -146,7 +238,7 @@ export function toCapcutTimeline(
   };
 
   // Mỗi track của dự án tách thành track media và track chữ vì CapCut không trộn hai loại.
-  for (const track of project.timeline.tracks) {
+  for (const [trackIndex, track] of project.timeline.tracks.entries()) {
     if (track.kind === 'audio') {
       const audioClips: MediaClip[] = [];
       let audioEndMs = 0;
@@ -176,6 +268,7 @@ export function toCapcutTimeline(
     }
 
     const mediaClips: MediaClip[] = [];
+    const mediaSources: ProjectTimelineClip[] = [];
     const textClips: TextClip[] = [];
     let mediaEndMs = 0;
     let textEndMs = 0;
@@ -187,12 +280,9 @@ export function toCapcutTimeline(
 
         if (timing && clip.text) {
           textClips.push({
-            text: content,
+            ...toTextStyle(clip.text),
             startMs: timing.startMs,
             durationMs: timing.durationMs,
-            size: clip.text.size,
-            color: clip.text.color.toUpperCase(),
-            bold: clip.text.bold,
             layout: { x: clip.transform?.x ?? 0, y: clip.transform?.y ?? 0 },
           });
           textEndMs = timing.startMs + timing.durationMs;
@@ -225,7 +315,12 @@ export function toCapcutTimeline(
           : {}),
         layout: toClipLayout(clip.transform),
       });
+      mediaSources.push(clip);
       mediaEndMs = timing.startMs + timing.durationMs;
+    }
+
+    if (trackIndex === 0) {
+      attachTransitions(mediaClips, mediaSources);
     }
 
     if (mediaClips.length > 0) {

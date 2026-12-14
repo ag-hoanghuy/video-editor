@@ -43,6 +43,23 @@ function transformsEqual(
   );
 }
 
+const textStyleKeys: readonly (keyof TimelineTextStyle)[] = [
+  'content',
+  'size',
+  'color',
+  'bold',
+  'font',
+  'italic',
+  'underline',
+  'align',
+  'textCase',
+  'lineHeight',
+  'strokeColor',
+  'strokeWidth',
+  'backgroundColor',
+  'shadow',
+];
+
 function textStylesEqual(
   left: TimelineTextStyle | undefined,
   right: TimelineTextStyle | undefined,
@@ -51,10 +68,20 @@ function textStylesEqual(
     left === right ||
     (left !== undefined &&
       right !== undefined &&
-      left.content === right.content &&
-      left.size === right.size &&
-      left.color === right.color &&
-      left.bold === right.bold)
+      textStyleKeys.every((key) => left[key] === right[key]))
+  );
+}
+
+function transitionsEqual(
+  left: TimelineClip['transition'],
+  right: TimelineClip['transition'],
+): boolean {
+  return (
+    left === right ||
+    (left !== undefined &&
+      right !== undefined &&
+      left.type === right.type &&
+      left.duration === right.duration)
   );
 }
 
@@ -77,7 +104,8 @@ function timelineClipsEqual(left: TimelineClip[], right: TimelineClip[]): boolea
         textStylesEqual(clip.text, otherClip.text) &&
         clip.volume === otherClip.volume &&
         clip.fadeIn === otherClip.fadeIn &&
-        clip.fadeOut === otherClip.fadeOut
+        clip.fadeOut === otherClip.fadeOut &&
+        transitionsEqual(clip.transition, otherClip.transition)
       );
     })
   );

@@ -1,9 +1,11 @@
-import type {
-  ProjectCanvas,
-  ProjectClipTransform,
-  ProjectTextStyle,
-  ProjectTimeline,
-  ProjectTimelineClip,
+import {
+  clampTransitionDuration,
+  type ProjectCanvas,
+  type ProjectClipTransform,
+  type ProjectTextStyle,
+  type ProjectTimeline,
+  type ProjectTimelineClip,
+  type ProjectTransitionType,
 } from '@ag-go-video-editor/shared';
 import type { AssetEntity } from '../assets/entities/asset.entity';
 import type { MediaAudioInfo } from '../ffmpeg/ffmpeg.service';
@@ -52,6 +54,13 @@ export interface PremiereMediaItem {
   speed?: number;
   transform: ProjectClipTransform;
   audio: PremiereAudioLevels;
+  // Chuyển cảnh sang clip liền sau trên track chính, căn giữa điểm nối (halfFrames mỗi bên).
+  transitionOut?: PremiereTransition;
+}
+
+export interface PremiereTransition {
+  type: ProjectTransitionType;
+  halfFrames: number;
 }
 
 export interface PremiereTextItem {
@@ -162,6 +171,61 @@ function toFrameRange(
   return endFrame > startFrame ? { startFrame, endFrame, inFrame } : null;
 }
 
+// Khung timeline còn nguồn trước điểm vào và sau điểm ra của clip; ảnh lặp được bao lâu cũng được.
+function getSourceHandles(
+  item: PremiereMediaItem,
+  media: PremiereMedia | undefined,
+): { before: number; after: number } {
+  if (!media || media.kind === 'image') {
+    return { before: Number.POSITIVE_INFINITY, after: Number.POSITIVE_INFINITY };
+  }
+
+  const speed = item.speed ?? 1;
+  return {
+    before: Math.floor(item.inFrame / speed),
+    after:
+      Math.floor((media.durationFrames - item.inFrame) / speed) - (item.endFrame - item.startFrame),
+  };
+}
+
+/*
+ * Chuyển cảnh chỉ giữ giữa hai clip liền nhau của track chính, độ dài kẹp theo hai clip. Premiere lấy
+ * phần chồng hình từ nguồn hai đầu clip (in/out không được vượt tệp) nên thiếu nguồn thì ngắn lại.
+ */
+function attachTransitions(
+  items: PremiereTrack['items'],
+  sources: ReadonlyMap<PremiereMediaItem, ProjectTimelineClip>,
+  mediaById: ReadonlyMap<string, PremiereMedia>,
+): void {
+  items.forEach((item, index) => {
+    const next = items[index + 1];
+    const transition = item.type === 'media' ? sources.get(item)?.transition : undefined;
+
+    if (item.type !== 'media' || next?.type !== 'media' || !transition) {
+      return;
+    }
+
+    if (item.endFrame !== next.startFrame) {
+      return;
+    }
+
+    const duration = clampTransitionDuration(
+      transition.duration,
+      (item.endFrame - item.startFrame) / premiereFps,
+      (next.endFrame - next.startFrame) / premiereFps,
+    );
+    const halfFrames = Math.min(
+      duration === null ? 0 : Math.round((duration * premiereFps) / 2),
+      getSourceHandles(item, mediaById.get(item.assetId)).after,
+      getSourceHandles(next, mediaById.get(next.assetId)).before,
+    );
+
+    if (halfFrames > 0) {
+      item.transitionOut = { type: transition.type, halfFrames };
+    }
+  });
+}
+
 export function toPremiereSequence(
   project: PremiereSourceProject,
   assets: ReadonlyMap<string, PremiereSourceAsset>,
@@ -187,8 +251,9 @@ export function toPremiereSequence(
    * Mỗi track hình của dự án thành một track video Premiere theo đúng thứ tự lớp (track đầu nằm dưới
    * cùng); mỗi track nhạc thành một track Audio riêng.
    */
-  const tracks = project.timeline.tracks.map((track): PremiereTrack => {
+  const tracks = project.timeline.tracks.map((track, trackIndex): PremiereTrack => {
     const items: PremiereTrack['items'] = [];
+    const sources = new Map<PremiereMediaItem, ProjectTimelineClip>();
     let previousEndFrame = 0;
 
     for (const clip of [...track.clips].sort((left, right) => left.start - right.start)) {
@@ -223,7 +288,7 @@ export function toPremiereSequence(
         const { volume, fadeIn, fadeOut } = getClipAudioSettings(clip, length / premiereFps);
         const speed = getClipSpeed(clip);
 
-        items.push({
+        const mediaItem: PremiereMediaItem = {
           type: 'media',
           assetId: item.assetId,
           ...range,
@@ -231,9 +296,15 @@ export function toPremiereSequence(
           ...(speed !== 1 ? { speed } : {}),
           transform,
           audio: { volume, fadeInFrames: toFrames(fadeIn), fadeOutFrames: toFrames(fadeOut) },
-        });
+        };
+        items.push(mediaItem);
+        sources.set(mediaItem, clip);
         previousEndFrame = range.endFrame;
       }
+    }
+
+    if (trackIndex === 0) {
+      attachTransitions(items, sources, media);
     }
 
     return { kind: track.kind === 'audio' ? 'audio' : 'video', muted: track.muted, items };

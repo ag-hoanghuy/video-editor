@@ -95,7 +95,18 @@ export function validateTimeline(timeline: Timeline): void {
         if (color !== undefined && (typeof color !== 'string' || !HEX_COLOR.test(color))) {
           fail(`${clipLabel}: color phải dạng #RRGGBB`);
         }
+        const textClip = clip as { stroke?: { color: string }; backgroundColor?: string };
+        if (textClip.stroke && !HEX_COLOR.test(textClip.stroke.color)) {
+          fail(`${clipLabel}: màu viền phải dạng #RRGGBB`);
+        }
+        if (textClip.backgroundColor !== undefined && !HEX_COLOR.test(textClip.backgroundColor)) {
+          fail(`${clipLabel}: màu nền chữ phải dạng #RRGGBB`);
+        }
         return;
+      }
+      const transition = (clip as { transition?: { durationMs?: unknown } }).transition;
+      if (transition && (track.kind !== 'media' || !isPositive(transition.durationMs))) {
+        fail(`${clipLabel}: chuyển cảnh chỉ có ở clip video/ảnh và cần durationMs > 0`);
       }
       const mediaClip = clip as {
         assetId?: string;

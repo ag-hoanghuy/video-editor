@@ -1,5 +1,8 @@
+import { applyProjectTextCase } from '@ag-go-video-editor/shared';
 import { useEffect, useMemo, useRef } from 'react';
 import type { LocalMediaItem } from '../lib/local-media';
+import { useTextFonts } from '../lib/text-fonts';
+import { getTextStyleProperties } from '../lib/text-style';
 import {
   getAudioSpans,
   getClipTransform,
@@ -32,6 +35,8 @@ export function TimelineLayers({
     () => new Map(mediaItems.map((media) => [media.id, media])),
     [mediaItems],
   );
+  // Font chữ nạp từ máy chủ; nạp xong thì vẽ lại bằng đúng font.
+  useTextFonts(tracks.flatMap((track) => track.clips.map((clip) => clip.text?.font)));
   const layers = getOverlayLayersAt(tracks, timelineTime);
   const videoSpans = getOverlayVideoSpans(tracks, timelineTime);
   const audioSpans = getAudioSpans(tracks, timelineTime);
@@ -135,15 +140,13 @@ export function TimelineLayers({
               key={clip.id}
               className="timeline-layer-text"
               style={{
+                ...getTextStyleProperties(clip.text, getTextFontSize(clip.text.size, frame.height)),
                 left: `${50 + transform.x * 50}%`,
                 top: `${50 - transform.y * 50}%`,
                 zIndex: trackIndex,
-                color: clip.text.color,
-                fontSize: getTextFontSize(clip.text.size, frame.height),
-                fontWeight: clip.text.bold ? 700 : 400,
               }}
             >
-              {clip.text.content}
+              {applyProjectTextCase(clip.text.content, clip.text.textCase)}
             </div>
           );
         }

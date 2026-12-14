@@ -28,6 +28,7 @@ import {
 import { TimelinePlayhead } from './timeline-playhead';
 import { TimelineRuler } from './timeline-ruler';
 import { TimelineTrackClip } from './timeline-track-clip';
+import { TimelineTransitionJointButton } from './timeline-transition-joint';
 import { readEditorDragData } from '../lib/editor-dnd';
 import type { FilmstripFrameManager } from '../lib/filmstrip-frame-manager';
 import type { LocalMediaItem } from '../lib/local-media';
@@ -60,6 +61,7 @@ import {
   isAudioTimelineTrack,
   type TimelineDropTarget,
   type TimelineTrack,
+  type TimelineTransitionJoint,
 } from '../lib/timeline-tracks';
 
 // Mức zoom áp dụng khi mở dự án: null là vừa khung; version tăng mỗi lần mở để áp lại.
@@ -72,6 +74,9 @@ interface EditorTimelineProps {
   tracks: TimelineTrack[];
   mediaItems: LocalMediaItem[];
   selectedClipId: string | null;
+  transitionJoints: TimelineTransitionJoint[];
+  selectedJointClipId: string | null;
+  onSelectJoint: (leftClipId: string) => void;
   filmstripManager: FilmstripFrameManager;
   currentTimelineTime: number;
   zoomRequest: TimelineZoomRequest;
@@ -187,6 +192,9 @@ export function EditorTimeline({
   tracks,
   mediaItems,
   selectedClipId,
+  transitionJoints,
+  selectedJointClipId,
+  onSelectJoint,
   filmstripManager,
   currentTimelineTime,
   zoomRequest,
@@ -732,6 +740,17 @@ export function EditorTimeline({
                     />
                   ) : null;
                 })}
+                {index === 0
+                  ? transitionJoints.map((joint) => (
+                      <TimelineTransitionJointButton
+                        key={joint.leftClipId}
+                        joint={joint}
+                        pixelsPerSecond={pixelsPerSecond}
+                        isSelected={joint.leftClipId === selectedJointClipId}
+                        onSelect={onSelectJoint}
+                      />
+                    ))
+                  : null}
                 {index === 0 && !hasClips ? (
                   <div className="empty-video-track">
                     <Plus size={14} aria-hidden="true" />

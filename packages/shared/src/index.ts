@@ -150,11 +150,171 @@ export interface ProjectClipTransform {
   opacity?: number;
 }
 
+export type ProjectTextAlign = 'left' | 'center' | 'right';
+// none: giữ như đã gõ; title: viết hoa chữ đầu mỗi từ.
+export type ProjectTextCase = 'none' | 'upper' | 'lower' | 'title';
+
+// Các trường thêm sau đều tùy chọn để dự án cũ mở được; thiếu là giá trị mặc định ghi ở từng trường.
 export interface ProjectTextStyle {
   content: string;
   size: number;
   color: string;
   bold: boolean;
+  // id trong projectTextFonts; thiếu là font mặc định.
+  font?: string;
+  italic?: boolean;
+  underline?: boolean;
+  // Thiếu là căn giữa.
+  align?: ProjectTextAlign;
+  // Thiếu là 'none'.
+  textCase?: ProjectTextCase;
+  // Khoảng cách dòng theo bội số cỡ chữ; thiếu là 1,2.
+  lineHeight?: number;
+  // Viền chữ: màu '#RRGGBB' và độ dày theo tỉ lệ cỡ chữ.
+  strokeColor?: string;
+  strokeWidth?: number;
+  // Hộp nền phía sau cả khối chữ.
+  backgroundColor?: string;
+  // Bóng đổ đen mờ về phía dưới bên phải.
+  shadow?: boolean;
+}
+
+export interface ProjectTextFont {
+  id: string;
+  label: string;
+  // Tên họ font nằm trong tệp (CSS font-family, ASS \fn).
+  family: string;
+  regular: string;
+  // Font không có bản đậm riêng thì trình duyệt và libass tự làm đậm.
+  bold?: string;
+}
+
+// Font tiếng Việt (OFL) đi kèm máy chủ ở apps/api/fonts.
+export const projectTextFonts: readonly ProjectTextFont[] = [
+  {
+    id: 'be-vietnam-pro',
+    label: 'Be Vietnam Pro',
+    family: 'Be Vietnam Pro',
+    regular: 'BeVietnamPro-Regular.ttf',
+    bold: 'BeVietnamPro-Bold.ttf',
+  },
+  {
+    id: 'roboto',
+    label: 'Roboto',
+    family: 'Roboto',
+    regular: 'Roboto-Regular.ttf',
+    bold: 'Roboto-Bold.ttf',
+  },
+  {
+    id: 'montserrat',
+    label: 'Montserrat',
+    family: 'Montserrat',
+    regular: 'Montserrat-Regular.ttf',
+    bold: 'Montserrat-Bold.ttf',
+  },
+  { id: 'lora', label: 'Lora', family: 'Lora', regular: 'Lora-Regular.ttf', bold: 'Lora-Bold.ttf' },
+  {
+    id: 'playfair-display',
+    label: 'Playfair Display',
+    family: 'Playfair Display',
+    regular: 'PlayfairDisplay-Regular.ttf',
+    bold: 'PlayfairDisplay-Bold.ttf',
+  },
+  {
+    id: 'dancing-script',
+    label: 'Dancing Script',
+    family: 'Dancing Script',
+    regular: 'DancingScript-Regular.ttf',
+    bold: 'DancingScript-Bold.ttf',
+  },
+  { id: 'bungee', label: 'Bungee', family: 'Bungee', regular: 'Bungee-Regular.ttf' },
+  { id: 'pacifico', label: 'Pacifico', family: 'Pacifico', regular: 'Pacifico-Regular.ttf' },
+];
+
+export const defaultTextLineHeight = 1.2;
+export const textLineHeights = [1, 1.2, 1.5, 2] as const;
+
+// Kích thước phụ của chữ tính theo em (bội số cỡ chữ), dùng chung cho phần xem trước và MP4.
+export const textLayout = {
+  // Chữ xuống dòng khi chạm 90% bề rộng khung.
+  maxWidthRatio: 0.9,
+  boxPaddingX: 0.3,
+  boxPaddingY: 0.12,
+  boxRadius: 0.15,
+  shadowOffset: 0.06,
+  // Độ mờ của bóng đổ màu đen.
+  shadowOpacity: 0.6,
+} as const;
+
+export function findProjectTextFont(id: string | undefined): ProjectTextFont | undefined {
+  return id ? projectTextFonts.find((font) => font.id === id) : undefined;
+}
+
+// Kiểu chữ hoa áp lúc hiển thị và lúc xuất, nội dung gốc người dùng gõ vẫn giữ nguyên.
+export function applyProjectTextCase(
+  content: string,
+  textCase: ProjectTextCase | undefined,
+): string {
+  switch (textCase) {
+    case 'upper':
+      return content.toLocaleUpperCase('vi');
+    case 'lower':
+      return content.toLocaleLowerCase('vi');
+    case 'title':
+      return content.replace(
+        /(^|\s)(\S)/gu,
+        (_, space: string, letter: string) => space + letter.toLocaleUpperCase('vi'),
+      );
+    default:
+      return content;
+  }
+}
+
+export type ProjectTransitionType =
+  'dissolve' | 'fade-black' | 'fade-white' | 'slide' | 'wipe' | 'zoom';
+
+export const projectTransitionTypes: readonly ProjectTransitionType[] = [
+  'dissolve',
+  'fade-black',
+  'fade-white',
+  'slide',
+  'wipe',
+  'zoom',
+];
+
+/*
+ * Chuyển cảnh giữa clip này và clip liền sau trên track chính (giống CapCut lưu ở clip bên trái).
+ * Hiệu ứng căn giữa điểm nối: clip trước chạy tiếp duration/2 sau điểm nối, clip sau bắt đầu sớm
+ * duration/2; vị trí clip và độ dài timeline không đổi.
+ */
+export interface ProjectClipTransition {
+  type: ProjectTransitionType;
+  // Giây trên timeline.
+  duration: number;
+}
+
+export const defaultTransitionDuration = 0.5;
+export const minimumTransitionDuration = 0.1;
+
+// Dài nhất bằng nửa clip ngắn hơn trong hai clip nối nhau, để hai chuyển cảnh của một clip không chồng nhau.
+export function getMaximumTransitionDuration(
+  leftClipDuration: number,
+  rightClipDuration: number,
+): number {
+  return Math.min(leftClipDuration, rightClipDuration) / 2;
+}
+
+// null khi hai clip quá ngắn để có chuyển cảnh dài tối thiểu.
+export function clampTransitionDuration(
+  duration: number,
+  leftClipDuration: number,
+  rightClipDuration: number,
+): number | null {
+  const maximum = getMaximumTransitionDuration(leftClipDuration, rightClipDuration);
+
+  return maximum < minimumTransitionDuration
+    ? null
+    : Math.min(maximum, Math.max(minimumTransitionDuration, duration));
 }
 
 // Timeline lưu trong dự án tham chiếu media bằng assetId, không lưu URL ký tạm; clip chữ không có assetId.
@@ -174,6 +334,8 @@ export interface ProjectTimelineClip {
   volume?: number;
   fadeIn?: number;
   fadeOut?: number;
+  // Chỉ có ở clip video/ảnh trên track chính và không phải clip cuối của track đó.
+  transition?: ProjectClipTransition;
 }
 
 export interface ProjectTimelineTrack {

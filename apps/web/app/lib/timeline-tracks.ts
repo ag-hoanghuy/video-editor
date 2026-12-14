@@ -1,3 +1,4 @@
+import { clampTransitionDuration, getMaximumTransitionDuration } from '@ag-go-video-editor/shared';
 import {
   canSplitTimelineClip,
   getClipOffsetAtSourceTime,
@@ -9,6 +10,7 @@ import {
   trimTimelineClip,
   type TimelineClip,
   type TimelineClipKind,
+  type TimelineClipTransition,
   type TimelineTextStyle,
   type TimelineTrimEdge,
 } from './timeline';
@@ -230,14 +232,56 @@ function sortClipsByStart(clips: readonly TimelineClip[]): TimelineClip[] {
   return [...clips].sort((left, right) => left.start - right.start);
 }
 
-// Track chính luôn hút clip; track phủ rỗng thì bỏ đi.
+function withoutTransition(clip: TimelineClip): TimelineClip {
+  if (!clip.transition) {
+    return clip;
+  }
+
+  const rest = { ...clip };
+  delete rest.transition;
+  return rest;
+}
+
+/*
+ * Chuyển cảnh chỉ nằm giữa hai clip liền nhau của track chính: clip cuối không có, độ dài kẹp lại khi
+ * clip ngắn đi (cắt, đổi tốc độ, đổi chỗ), hai clip quá ngắn thì bỏ.
+ */
+function fitMainTrackTransitions(clips: readonly TimelineClip[]): TimelineClip[] {
+  return clips.map((clip, index) => {
+    const nextClip = clips[index + 1];
+
+    if (!clip.transition) {
+      return clip;
+    }
+
+    const duration = nextClip
+      ? clampTransitionDuration(
+          clip.transition.duration,
+          getTimelineClipDuration(clip),
+          getTimelineClipDuration(nextClip),
+        )
+      : null;
+
+    if (duration === null) {
+      return withoutTransition(clip);
+    }
+
+    return duration === clip.transition.duration
+      ? clip
+      : { ...clip, transition: { ...clip.transition, duration } };
+  });
+}
+
+// Track chính luôn hút clip; track phủ rỗng thì bỏ đi và clip ở đó không mang chuyển cảnh.
 function normalizeTracks(tracks: readonly TimelineTrack[]): TimelineTrack[] {
   return tracks.flatMap((track, trackIndex) => {
     if (trackIndex === 0) {
-      return [{ ...track, clips: packMainTrackClips(track.clips) }];
+      return [{ ...track, clips: fitMainTrackTransitions(packMainTrackClips(track.clips)) }];
     }
 
-    return track.clips.length > 0 ? [{ ...track, clips: sortClipsByStart(track.clips) }] : [];
+    return track.clips.length > 0
+      ? [{ ...track, clips: sortClipsByStart(track.clips).map(withoutTransition) }]
+      : [];
   });
 }
 
@@ -454,8 +498,9 @@ export function splitTimelineTrackClip(
 
   const { clip } = location;
   // Fade in thuộc đầu clip, fade out thuộc cuối clip nên mỗi nửa chỉ giữ một bên.
+  // Chuyển cảnh nằm ở cuối clip nên thuộc nửa phải; giữa hai nửa không có chuyển cảnh.
   const leftClip: TimelineClip = {
-    ...clip,
+    ...withoutTransition(clip),
     id: leftClipId,
     trimEnd: sourceTime,
     fadeOut: undefined,
@@ -502,6 +547,77 @@ export function deleteTimelineTrackClip(
 ): TimelineTrack[] {
   const location = findTimelineClip(tracks, clipId);
   return location ? normalizeTracks(replaceTimelineClip(tracks, location, [])) : [...tracks];
+}
+
+// Điểm nối giữa hai clip liền nhau trên track chính; chuyển cảnh lưu ở clip bên trái.
+export interface TimelineTransitionJoint {
+  leftClipId: string;
+  rightClipId: string;
+  time: number;
+  transition: TimelineClipTransition | null;
+  maximumDuration: number;
+}
+
+export function getTimelineTransitionJoints(
+  tracks: readonly TimelineTrack[],
+): TimelineTransitionJoint[] {
+  const clips = tracks[0]?.clips ?? [];
+
+  return clips.slice(0, -1).flatMap((clip, index) => {
+    const nextClip = clips[index + 1];
+
+    return nextClip
+      ? [
+          {
+            leftClipId: clip.id,
+            rightClipId: nextClip.id,
+            time: getTimelineClipEnd(clip),
+            transition: clip.transition ?? null,
+            maximumDuration: getMaximumTransitionDuration(
+              getTimelineClipDuration(clip),
+              getTimelineClipDuration(nextClip),
+            ),
+          },
+        ]
+      : [];
+  });
+}
+
+// null là gỡ chuyển cảnh; clip không phải clip trái của một điểm nối trên track chính thì bỏ qua.
+export function setTimelineTransition(
+  tracks: readonly TimelineTrack[],
+  leftClipId: string,
+  transition: TimelineClipTransition | null,
+): TimelineTrack[] {
+  const [mainTrack, ...overlayTracks] = tracks;
+  const index = mainTrack?.clips.findIndex((clip) => clip.id === leftClipId) ?? -1;
+
+  if (!mainTrack || index < 0 || index >= mainTrack.clips.length - 1) {
+    return [...tracks];
+  }
+
+  const clips = mainTrack.clips.map((clip, clipIndex) =>
+    clipIndex !== index ? clip : transition ? { ...clip, transition } : withoutTransition(clip),
+  );
+
+  return normalizeTracks([{ ...mainTrack, clips }, ...overlayTracks]);
+}
+
+export function applyTimelineTransitionToAll(
+  tracks: readonly TimelineTrack[],
+  transition: TimelineClipTransition,
+): TimelineTrack[] {
+  const [mainTrack, ...overlayTracks] = tracks;
+
+  if (!mainTrack) {
+    return [...tracks];
+  }
+
+  const clips = mainTrack.clips.map((clip, index) =>
+    index < mainTrack.clips.length - 1 ? { ...clip, transition } : clip,
+  );
+
+  return normalizeTracks([{ ...mainTrack, clips }, ...overlayTracks]);
 }
 
 export function toggleTimelineTrackMute(

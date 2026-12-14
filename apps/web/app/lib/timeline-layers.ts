@@ -1,4 +1,10 @@
-import type { ProjectCanvas } from '@ag-go-video-editor/shared';
+import {
+  applyProjectTextCase,
+  defaultTextLineHeight,
+  textLayout,
+  type ProjectCanvas,
+} from '@ag-go-video-editor/shared';
+import { getTextFontStack } from './text-fonts';
 import {
   getClipSourceTimeAtOffset,
   getTimelineClipDuration,
@@ -7,6 +13,7 @@ import {
   timelineComparisonEpsilon,
   type TimelineClip,
   type TimelineClipTransform,
+  type TimelineTextStyle,
 } from './timeline';
 import { getClipAudioGain } from './timeline-audio';
 import { getTimelineClipEnd, isAudioTimelineTrack, type TimelineTrack } from './timeline-tracks';
@@ -40,9 +47,6 @@ export interface LayerBox {
 export const maximumOverlayVideoLayers = 4;
 // Cỡ chữ CapCut quy đổi sang pixel theo chiều cao khung (hiệu chỉnh theo ảnh chụp CapCut).
 export const textSizeToCanvasHeightRatio = 1 / 108;
-
-export const textLayerFontFamily = 'Inter, "Segoe UI", Arial, sans-serif';
-export const textLayerLineHeight = 1.2;
 
 const preloadLookaheadSeconds = 1.5;
 
@@ -193,23 +197,28 @@ export function fromCanvasPixels(
 
 let measureContext: CanvasRenderingContext2D | null = null;
 
-// Ước lượng khung chữ bằng canvas (cùng font, ngắt dòng ở 90% bề rộng khung như CapCut).
+/*
+ * Ước lượng khung chữ bằng canvas (cùng font, ngắt dòng ở 90% bề rộng khung như CapCut); máy chủ
+ * ngắt dòng MP4 theo đúng quy tắc này. Có hộp nền thì khung gồm cả phần lề của hộp.
+ */
 export function measureTextLayerBox(
-  text: { content: string; size: number; bold: boolean },
+  text: TimelineTextStyle,
   transform: TimelineClipTransform,
   frame: { width: number; height: number },
 ): LayerBox {
   const fontSize = getTextFontSize(text.size, frame.height);
-  const maxWidth = frame.width * 0.9;
+  const maxWidth = frame.width * textLayout.maxWidthRatio;
+  const content = applyProjectTextCase(text.content, text.textCase);
+  const lineHeight = text.lineHeight ?? defaultTextLineHeight;
   measureContext ??=
     typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
   let lineCount = 0;
   let width = 0;
 
   if (measureContext) {
-    measureContext.font = `${text.bold ? 700 : 400} ${fontSize}px ${textLayerFontFamily}`;
+    measureContext.font = `${text.italic ? 'italic ' : ''}${text.bold ? 700 : 400} ${fontSize}px ${getTextFontStack(text.font)}`;
 
-    for (const paragraph of text.content.split('\n')) {
+    for (const paragraph of content.split('\n')) {
       let line = '';
 
       for (const word of paragraph.split(' ')) {
@@ -229,10 +238,14 @@ export function measureTextLayerBox(
     }
   }
 
+  const boxPadding = text.backgroundColor
+    ? { x: textLayout.boxPaddingX * 2, y: textLayout.boxPaddingY * 2 }
+    : { x: 0.4, y: 0.2 };
+
   return {
     centerX: frame.width / 2 + (transform.x * frame.width) / 2,
     centerY: frame.height / 2 - (transform.y * frame.height) / 2,
-    width: Math.min(maxWidth, width) + fontSize * 0.4,
-    height: Math.max(1, lineCount) * fontSize * textLayerLineHeight + fontSize * 0.2,
+    width: Math.min(maxWidth, width) + fontSize * boxPadding.x,
+    height: Math.max(1, lineCount) * fontSize * lineHeight + fontSize * boxPadding.y,
   };
 }

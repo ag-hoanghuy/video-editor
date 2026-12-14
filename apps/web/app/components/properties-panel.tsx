@@ -1,4 +1,4 @@
-import { Button, Checkbox, ColorPicker, Input, InputNumber, Slider } from 'antd';
+import { Button, InputNumber, Slider } from 'antd';
 import { FlipHorizontal2, FlipVertical2, Plus, RotateCcw } from 'lucide-react';
 import type { ProjectCanvas } from '@ag-go-video-editor/shared';
 import { useRef } from 'react';
@@ -17,6 +17,7 @@ import {
 import { getClipAudioSettings, getMaximumClipFade } from '../lib/timeline-audio';
 import { fromCanvasPixels, getClipTransform, toCanvasPixels } from '../lib/timeline-layers';
 import { canChangeTimelineClipSpeed } from '../lib/timeline-tracks';
+import { TextStyleFields } from './text-style-fields';
 
 export interface ClipChanges {
   transform?: TimelineClipTransform;
@@ -135,49 +136,7 @@ export function PropertiesPanel({
       </div>
 
       {clip.kind === 'audio' ? null : clip.kind === 'text' && clip.text ? (
-        <>
-          <label className="properties-field">
-            <span>Nội dung</span>
-            <Input.TextArea
-              autoSize={{ minRows: 3, maxRows: 8 }}
-              maxLength={500}
-              value={clip.text.content}
-              onChange={(event) => setText({ content: event.currentTarget.value })}
-            />
-          </label>
-          <div className="properties-row">
-            <label className="properties-field">
-              <span>Cỡ chữ</span>
-              <InputNumber
-                className="properties-number"
-                min={1}
-                max={200}
-                value={clip.text.size}
-                onChange={(value) => {
-                  if (value !== null) {
-                    setText({ size: Math.min(200, Math.max(1, value)) });
-                  }
-                }}
-              />
-            </label>
-            <div className="properties-field">
-              <span>Màu</span>
-              <ColorPicker
-                className="properties-color"
-                disabledAlpha
-                showText
-                value={clip.text.color}
-                onChangeComplete={(color) => setText({ color: color.toHexString().toUpperCase() })}
-              />
-            </div>
-          </div>
-          <Checkbox
-            checked={clip.text.bold}
-            onChange={(event) => setText({ bold: event.target.checked })}
-          >
-            Chữ đậm
-          </Checkbox>
-        </>
+        <TextStyleFields text={clip.text} onChange={setText} />
       ) : (
         <div className="properties-field">
           <span>Thu phóng ({Math.round(transform.scale * 100)}%)</span>

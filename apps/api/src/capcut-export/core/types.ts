@@ -70,6 +70,28 @@ export interface MediaClip {
   fadeInMs?: number;
   fadeOutMs?: number;
   layout?: ClipLayout;
+  /** Chuyển cảnh sang clip liền sau (chỉ trên track video chính), căn giữa điểm nối. */
+  transition?: ClipTransition;
+}
+
+/**
+ * Hiệu ứng chuyển cảnh trong thư viện CapCut (đã lấy mẫu trên CapCut 9.9.0.4252); máy chưa có hiệu
+ * ứng trong bộ nhớ đệm thì CapCut tự tải lại theo effectId khi mở draft.
+ */
+export interface ClipTransition {
+  name: string;
+  effectId: string;
+  categoryId: string;
+  categoryName: string;
+  /** true: hai clip chồng hình (hòa tan, xóa); false: chuyển nối tiếp. */
+  isOverlap: boolean;
+  durationMs: number;
+}
+
+/** Font trong thư viện CapCut (tải theo resourceId), không phải tệp font kèm gói. */
+export interface TextFont {
+  resourceId: string;
+  title: string;
 }
 
 export interface TextClip {
@@ -82,6 +104,19 @@ export interface TextClip {
   color?: string;
   /** Mặc định true (đã kiểm). */
   bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  /** Mặc định căn giữa. */
+  align?: 'left' | 'center' | 'right';
+  /** Khoảng cách dòng của CapCut (mặc định 0,02; giao diện CapCut "Line 5" lưu 0,25). */
+  lineSpacing?: number;
+  /** Viền chữ: width theo tỉ lệ cỡ chữ như CapCut (viền mảnh 0,06). */
+  stroke?: { color: string; width: number };
+  /** Hộp nền bo góc sau cả khối chữ. */
+  backgroundColor?: string;
+  shadow?: boolean;
+  /** Thiếu là font hệ thống mặc định của CapCut. */
+  font?: TextFont;
   layout?: Omit<ClipLayout, 'scale'>;
 }
 

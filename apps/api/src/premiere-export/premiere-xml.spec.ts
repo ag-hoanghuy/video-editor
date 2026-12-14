@@ -379,3 +379,141 @@ describe('buildPremiereXml với tốc độ', () => {
     expect(buildPremiereXml(sequence)).not.toContain('timeremap');
   });
 });
+
+describe('buildPremiereXml với kiểu chữ', () => {
+  const textXml = (text: PremiereSequence['tracks'][number]['items'][number]) =>
+    buildPremiereXml({ ...sequence, tracks: [{ kind: 'video', muted: false, items: [text] }] });
+  const styled = textXml({
+    type: 'text',
+    startFrame: 0,
+    endFrame: 30,
+    text: {
+      content: 'dòng một\ndòng hai',
+      size: 10,
+      color: '#FFFFFF',
+      bold: true,
+      italic: true,
+      align: 'right',
+      textCase: 'title',
+      font: 'montserrat',
+    },
+    transform: { scale: 1, x: 0, y: 0 },
+  });
+
+  it('xuống dòng ghi &#13; (Premiere nối dính dòng nếu là LF), chữ hoa áp vào nội dung', () => {
+    expect(styled).toContain('<value>Dòng Một&#13;Dòng Hai</value>');
+    expect(styled).toContain('<name>Dòng Một Dòng Hai</name>');
+  });
+
+  it('đậm nghiêng là kiểu 3, căn phải là 3, font theo tên PostScript', () => {
+    expect(styled).toContain(
+      '<parameterid>fontstyle</parameterid><name>Style</name><value>3</value>',
+    );
+    expect(styled).toContain(
+      '<parameterid>fontalign</parameterid><name>Alignment</name><value>3</value>',
+    );
+    expect(styled).toContain(
+      '<parameterid>fontname</parameterid><name>Font</name><value>Montserrat-Regular</value>',
+    );
+  });
+
+  it('nghiêng không đậm là kiểu 1, căn trái là 1; không chọn font thì Arial', () => {
+    const italic = textXml({
+      type: 'text',
+      startFrame: 0,
+      endFrame: 30,
+      text: { content: 'A', size: 10, color: '#FFFFFF', bold: false, italic: true, align: 'left' },
+      transform: { scale: 1, x: 0, y: 0 },
+    });
+
+    expect(italic).toContain(
+      '<parameterid>fontstyle</parameterid><name>Style</name><value>1</value>',
+    );
+    expect(italic).toContain(
+      '<parameterid>fontalign</parameterid><name>Alignment</name><value>1</value>',
+    );
+    expect(italic).toContain(
+      '<parameterid>fontname</parameterid><name>Font</name><value>Arial</value>',
+    );
+  });
+});
+
+describe('buildPremiereXml với chuyển cảnh', () => {
+  const media = (
+    assetId: string,
+    startFrame: number,
+    endFrame: number,
+    inFrame: number,
+    transitionOut?: PremiereSequence['tracks'][number]['items'][number] extends infer Item
+      ? Item extends { type: 'media'; transitionOut?: infer T }
+        ? T
+        : never
+      : never,
+  ) => ({
+    type: 'media' as const,
+    assetId,
+    startFrame,
+    endFrame,
+    inFrame,
+    transform: { scale: 1, x: 0, y: 0 },
+    audio: fullVolume,
+    ...(transitionOut ? { transitionOut } : {}),
+  });
+  const xml = buildPremiereXml({
+    ...sequence,
+    media: [
+      ...sequence.media,
+      {
+        assetId: 'image-asset',
+        file: 'anh-1234.png',
+        kind: 'image',
+        width: 800,
+        height: 600,
+        durationFrames: 324000,
+        audio: null,
+      },
+    ],
+    tracks: [
+      {
+        kind: 'video',
+        muted: false,
+        items: [
+          media('main-asset', 0, 90, 30, { type: 'fade-black', halfFrames: 15 }),
+          media('image-asset', 90, 180, 0, { type: 'wipe', halfFrames: 9 }),
+          media('main-asset', 180, 270, 60, { type: 'slide', halfFrames: 6 }),
+          media('main-asset', 270, 300, 60),
+        ],
+      },
+    ],
+  });
+
+  it('transitionitem căn giữa điểm nối, cutPointTicks là nửa thời lượng theo tick của Premiere', () => {
+    expect(xml).toContain(
+      '<transitionitem><start>75</start><end>105</end><alignment>center</alignment><cutPointTicks>127008000000</cutPointTicks>',
+    );
+    expect(xml).toContain('<start>171</start><end>189</end>');
+  });
+
+  it('clip hai bên ghi start/end -1 và in/out kéo thêm nửa chuyển cảnh; ảnh dời điểm vào để không âm', () => {
+    expect(xml).toContain('<start>0</start><end>-1</end><in>30</in><out>135</out>');
+    expect(xml).toContain('<start>-1</start><end>-1</end><in>0</in><out>114</out>');
+    expect(xml).toContain('<start>-1</start><end>-1</end><in>51</in><out>156</out>');
+    expect(xml).toContain('<start>-1</start><end>300</end><in>54</in><out>90</out>');
+  });
+
+  it('mờ qua màu là Dip to Color Dissolve, xóa là Edge Wipe; trượt rơi về Cross Dissolve', () => {
+    expect(xml).toContain('<effectid>Dip to Color Dissolve</effectid>');
+    expect(xml).toContain(
+      '<parameterid>dipcolor</parameterid><name>Color</name><value><alpha>255</alpha><red>0</red><green>0</green><blue>0</blue></value>',
+    );
+    expect(xml).toContain('<effectid>Edge Wipe</effectid><effectcategory>Wipe</effectcategory>');
+    expect(xml).toContain('<parameterid>directionofwipe</parameterid>');
+    expect(xml).toContain('<effectid>Cross Dissolve</effectid>');
+  });
+
+  it('link đếm cả transitionitem trong clipindex như Premiere tự xuất', () => {
+    expect(xml).toContain(
+      '<linkclipref>clipitem-3</linkclipref><mediatype>video</mediatype><trackindex>1</trackindex><clipindex>5</clipindex>',
+    );
+  });
+});

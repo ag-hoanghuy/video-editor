@@ -210,3 +210,24 @@ describe('âm thanh', () => {
     expect(fromProjectTimeline(timeline).tracks[1]).toEqual(withMusic[1]);
   });
 });
+
+describe('chuyển cảnh', () => {
+  it('lưu chuyển cảnh của clip trái và mở lại y nguyên; clip không có thì không lưu trường', () => {
+    const withTransition = [
+      {
+        ...tracks[0]!,
+        clips: [{ ...tracks[0]!.clips[0]!, transition: { type: 'wipe' as const, duration: 0.8 } }],
+      },
+    ];
+    const saved = toProjectTimeline(withTransition, [media('local-1', 'asset-1')], canvas)!;
+
+    expect(saved.tracks[0]?.clips[0]?.transition).toEqual({ type: 'wipe', duration: 0.8 });
+    expect(fromProjectTimeline(saved).tracks[0]?.clips[0]?.transition).toEqual({
+      type: 'wipe',
+      duration: 0.8,
+    });
+    expect(
+      toProjectTimeline(tracks, [media('local-1', 'asset-1')], canvas)!.tracks[0]?.clips[0],
+    ).not.toHaveProperty('transition');
+  });
+});

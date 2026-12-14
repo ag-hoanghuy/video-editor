@@ -14,9 +14,9 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { AssetEntity } from '../assets/entities/asset.entity';
 import { FfmpegService } from '../ffmpeg/ffmpeg.service';
 import { toExportMediaFile, toExportProjectName } from '../project-export/export-names';
@@ -30,7 +30,7 @@ import {
   type RenderPlan,
   type RenderTextLayer,
 } from './render-plan';
-import { buildTrackSubtitles } from './render-subtitles';
+import { buildTrackSubtitles, getSubtitleFontFiles } from './render-subtitles';
 
 export interface ProjectRenderFile {
   path: string;
@@ -68,6 +68,8 @@ export const keepFinishedRenderMs = 30 * 60_000;
 const sweepIntervalMs = 15_000;
 // Phần tiến độ dành cho bước tải tệp gốc từ R2; phần còn lại là ffmpeg dựng video.
 const downloadProgressShare = 0.2;
+// Thư mục con (trong thư mục làm việc) chứa font chữ cho libass.
+const subtitleFontsDirectory = 'fonts';
 // Ước lượng dư dung lượng MP4 (~12 Mbps ở 1080p) để kiểm ổ đĩa trước khi tải tệp gốc.
 const estimatedOutputBytesPerSecondAt1080p = 1.5 * 1024 * 1024;
 
@@ -271,6 +273,7 @@ export class ProjectRenderService implements OnModuleInit, OnModuleDestroy {
               mediaFiles,
               audioAssetIds,
               subtitleFiles,
+              fontsDirectory: subtitleFontsDirectory,
               outputFile: 'output.mp4',
             },
             this.config.threads,
@@ -419,19 +422,31 @@ export class ProjectRenderService implements OnModuleInit, OnModuleDestroy {
     return withAudio;
   }
 
+  // Ghi tệp ASS của từng track có chữ và chép font đang dùng vào thư mục fonts cho libass.
   private async writeSubtitles(job: RenderJob): Promise<Map<number, string>> {
     const files = new Map<number, string>();
+    const workDirectory = this.requireWorkDirectory(job);
+    const fontsDirectory = join(workDirectory, subtitleFontsDirectory);
+    const textLayers = job.plan.tracks.flatMap((track) =>
+      track.layers.filter((layer): layer is RenderTextLayer => layer.type === 'text'),
+    );
+
+    await mkdir(fontsDirectory, { recursive: true });
+
+    for (const fontFile of getSubtitleFontFiles(textLayers)) {
+      await copyFile(fontFile, join(fontsDirectory, basename(fontFile)));
+    }
 
     for (const [trackIndex, track] of job.plan.tracks.entries()) {
-      const textLayers = track.layers.filter(
+      const trackTextLayers = track.layers.filter(
         (layer): layer is RenderTextLayer => layer.type === 'text',
       );
 
-      if (textLayers.length > 0) {
+      if (trackTextLayers.length > 0) {
         const file = `text-${trackIndex}.ass`;
         await writeFile(
-          join(this.requireWorkDirectory(job), file),
-          buildTrackSubtitles(textLayers, job.plan.canvas),
+          join(workDirectory, file),
+          buildTrackSubtitles(trackTextLayers, job.plan.canvas),
           'utf8',
         );
         files.set(trackIndex, file);

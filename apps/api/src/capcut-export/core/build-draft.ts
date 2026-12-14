@@ -12,7 +12,7 @@ import {
   TEXT_RENDER_INDEX_BASE,
 } from './config';
 import { stringifyDraft } from './json';
-import { ClipLayout, TextClip, Timeline, TimelineAsset } from './types';
+import { ClipLayout, ClipTransition, TextClip, Timeline, TimelineAsset } from './types';
 
 export interface BuildContext {
   draftId: string;
@@ -197,30 +197,123 @@ function videoMaterial(asset: TimelineAsset, id: string) {
   };
 }
 
-function textMaterial(clip: TextClip, id: string) {
+// Cấu trúc theo dự án CapCut 9.9.0.4252 tự lưu khi thêm chuyển cảnh (đơn vị micro-giây).
+function transitionMaterial(id: string, transition: ClipTransition) {
+  return {
+    id,
+    type: 'transition',
+    name: transition.name,
+    effect_id: transition.effectId,
+    resource_id: transition.effectId,
+    third_resource_id: transition.effectId,
+    source_platform: 1,
+    sub_type: 0,
+    adjust_params: [],
+    // Đường dẫn bộ nhớ đệm khác nhau theo máy; để trống thì CapCut tải hiệu ứng theo effect_id.
+    path: '',
+    duration: msToUs(transition.durationMs),
+    is_overlap: transition.isOverlap,
+    platform: 'all',
+    category_id: transition.categoryId,
+    category_name: transition.categoryName,
+    request_id: '',
+    is_ai_transition: false,
+    video_path: '',
+    task_id: '',
+  };
+}
+
+const solidColor = (hex: string) => ({
+  render_type: 'solid',
+  solid: { alpha: 1, color: hexToRgb(hex) },
+});
+
+const textAlignments = { left: 0, center: 1, right: 2 } as const;
+
+/*
+ * Kiểu chữ theo các mẫu CapCut 9.9.0.4252 tự lưu: viền và bóng nằm trong styles của content, hộp nền
+ * nằm ở cấp material; check_flag bật thêm 8 (viền), 16 (nền), 32 (bóng) như CapCut ghi.
+ */
+function textMaterial(clip: TextClip, id: string, newId: () => string) {
   const text = clip.text.normalize('NFC');
-  const color = hexToRgb(clip.color ?? TEXT_DEFAULTS.color);
+  const font = clip.font;
   const style = {
     range: [0, [...text].length],
     size: clip.size ?? TEXT_DEFAULTS.size,
     bold: clip.bold ?? TEXT_DEFAULTS.bold,
-    italic: false,
-    underline: false,
-    strokes: [],
-    fill: { alpha: 1, content: { render_type: 'solid', solid: { alpha: 1, color } } },
+    italic: clip.italic ?? false,
+    underline: clip.underline ?? false,
+    strokes: clip.stroke
+      ? [{ alpha: 1, content: solidColor(clip.stroke.color), width: clip.stroke.width }]
+      : [],
+    ...(clip.shadow
+      ? {
+          shadows: [
+            {
+              alpha: 0.65,
+              angle: -45,
+              content: solidColor('#000000'),
+              diffuse: 0,
+              distance: 8,
+              feather: 0.15,
+            },
+          ],
+        }
+      : {}),
+    ...(font ? { font: { path: '', id: font.resourceId } } : {}),
+    useLetterColor: true,
+    fill: { alpha: 1, content: solidColor(clip.color ?? TEXT_DEFAULTS.color) },
   };
+  const checkFlag =
+    7 | (clip.stroke ? 8 : 0) | (clip.backgroundColor ? 16 : 0) | (clip.shadow ? 32 : 0);
   return {
     id,
     type: 'text',
-    alignment: 1,
+    alignment: textAlignments[clip.align ?? 'center'],
     typesetting: 0,
     letter_spacing: 0,
-    line_spacing: 0.02,
+    line_spacing: clip.lineSpacing ?? 0.02,
     line_feed: 1,
     line_max_width: 0.9,
     force_apply_line_max_width: false,
-    check_flag: 7,
+    check_flag: checkFlag,
     global_alpha: 1,
+    underline: clip.underline ?? false,
+    ...(clip.stroke
+      ? { border_color: clip.stroke.color.toLowerCase(), border_width: clip.stroke.width }
+      : {}),
+    ...(clip.backgroundColor
+      ? {
+          background_style: 1,
+          background_color: clip.backgroundColor.toLowerCase(),
+          background_alpha: 1,
+          background_round_radius: 0.4,
+          background_width: 0.28,
+          background_height: 0.28,
+        }
+      : {}),
+    ...(font
+      ? {
+          font_resource_id: font.resourceId,
+          font_path: '',
+          fonts: [
+            {
+              id: newId(),
+              resource_id: font.resourceId,
+              third_resource_id: '',
+              category_id: 'preset',
+              category_name: 'Presets',
+              source_platform: 1,
+              path: '',
+              effect_id: font.resourceId,
+              title: font.title,
+              team_id: '',
+              file_uri: '',
+              request_id: '',
+            },
+          ],
+        }
+      : {}),
     content: stringifyDraft({ text, styles: [style] }, { floatKeys: FLOAT_KEYS, spaced: true }),
   };
 }
@@ -289,6 +382,7 @@ export function buildDraftContent(
   const speeds: unknown[] = [];
   const texts: unknown[] = [];
   const canvases: unknown[] = [];
+  const transitions: unknown[] = [];
   const materials = {
     ...emptyMaterials(),
     audio_fades: audioFades,
@@ -297,6 +391,7 @@ export function buildDraftContent(
     videos,
     speeds,
     texts,
+    transitions,
   };
   for (const asset of timeline.assets) {
     const materialId = materialIdByAsset.get(asset.id) as string;
@@ -342,6 +437,12 @@ export function buildDraftContent(
           materials.canvases.push(canvas);
           segment.extra_material_refs.push(canvas.id);
         }
+        // CapCut lưu chuyển cảnh ở clip bên trái của điểm nối.
+        if (clip.transition) {
+          const transition = transitionMaterial(ctx.newId(), clip.transition);
+          materials.transitions.push(transition);
+          segment.extra_material_refs.push(transition.id);
+        }
         const fadeInMs = clip.fadeInMs ?? 0;
         const fadeOutMs = clip.fadeOutMs ?? 0;
         if (fadeInMs > 0 || fadeOutMs > 0) {
@@ -381,7 +482,7 @@ export function buildDraftContent(
         const speed = speedMaterial(ctx.newId(), 1);
         materials.speeds.push(speed);
         const textId = ctx.newId();
-        materials.texts.push(textMaterial(clip, textId));
+        materials.texts.push(textMaterial(clip, textId, ctx.newId));
         segments.push(
           segmentCommon(
             ctx.newId(),

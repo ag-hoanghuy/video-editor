@@ -1,9 +1,15 @@
-import type { ProjectClipTransform } from '@ag-go-video-editor/shared';
+import {
+  applyProjectTextCase,
+  findProjectTextFont,
+  type ProjectClipTransform,
+  type ProjectTextStyle,
+} from '@ag-go-video-editor/shared';
 import type {
   PremiereMedia,
   PremiereMediaItem,
   PremiereSequence,
   PremiereTextItem,
+  PremiereTransition,
 } from './premiere-sequence';
 
 /*
@@ -19,9 +25,6 @@ const textFont = 'Arial';
  * thấp hơn tâm chữ khoảng 0,65 × cỡ chữ (px) nên cộng bù để tâm chữ trùng vị trí trên web.
  */
 const textAnchorOffset = 0.65 / 108;
-// Premiere đọc kiểu chữ 1 thành in nghiêng; 0 là chữ thường, 2 là đậm.
-const plainFontStyle = '0';
-const boldFontStyle = '2';
 
 // XML 1.0 không cho phép ký tự điều khiển (trừ tab, xuống dòng).
 function isAllowedXmlCharacter(character: string): boolean {
@@ -151,13 +154,81 @@ function scaledDuration(item: PremiereMediaItem, media: PremiereMedia): number {
   return Math.round(media.durationFrames / (item.speed ?? 1));
 }
 
+// Khung chạy thêm của clip hai bên chuyển cảnh (mỗi bên nửa chuyển cảnh).
+interface TransitionHandles {
+  before: number;
+  after: number;
+}
+
+/*
+ * Như Premiere 27.0.1 tự xuất: clip cạnh chuyển cảnh ghi start/end = -1 (Premiere tự tính theo
+ * transitionitem) và in/out kéo thêm nửa chuyển cảnh vào phần nguồn hai đầu.
+ */
 function clipTiming(
   item: PremiereMediaItem | PremiereTextItem,
   sequence: PremiereSequence,
+  handles: TransitionHandles = { before: 0, after: 0 },
+  isImage = false,
 ): string {
   const length = item.endFrame - item.startFrame;
-  const inFrame = item.type === 'media' ? scaledInFrame(item) : 0;
-  return `${rateElement(sequence.fps)}<start>${item.startFrame}</start><end>${item.endFrame}</end><in>${inFrame}</in><out>${inFrame + length}</out>`;
+  // Ảnh khung nào cũng như nhau nên dời điểm vào để phần chạy thêm phía trước không âm.
+  const inFrame = item.type === 'media' && !isImage ? scaledInFrame(item) : handles.before;
+  const start = handles.before > 0 ? -1 : item.startFrame;
+  const end = handles.after > 0 ? -1 : item.endFrame;
+  return `${rateElement(sequence.fps)}<start>${start}</start><end>${end}</end><in>${inFrame - handles.before}</in><out>${inFrame + length + handles.after}</out>`;
+}
+
+// Premiere đo thời gian bằng tick: 254016000000 tick mỗi giây.
+const premiereTicksPerSecond = 254016000000;
+
+const transitionParameter = (id: string, name: string, value: string) =>
+  `<parameter authoringApp="PremierePro"><parameterid>${id}</parameterid><name>${name}</name>${value}</parameter>`;
+
+/*
+ * Premiere 27.0.1 chỉ dịch Cross Dissolve, Dip to Color Dissolve và Edge Wipe từ FCP XML (Push, Slide,
+ * Cross Zoom… đều báo "not translated" rồi thay bằng Cross Dissolve) nên Trượt và Phóng to thành hòa tan.
+ */
+function transitionEffect(transition: PremiereTransition): string {
+  const effect = (name: string, category: string, wipeCode: number, parameters = '') =>
+    `<effect><name>${name}</name><effectid>${name}</effectid><effectcategory>${category}</effectcategory><effecttype>transition</effecttype><mediatype>video</mediatype><wipecode>${wipeCode}</wipecode><wipeaccuracy>100</wipeaccuracy><startratio>0</startratio><endratio>1</endratio><reverse>FALSE</reverse>${parameters}</effect>`;
+
+  switch (transition.type) {
+    case 'fade-black':
+    case 'fade-white':
+      return effect(
+        'Dip to Color Dissolve',
+        'Dissolve',
+        0,
+        transitionParameter(
+          'dipcolor',
+          'Color',
+          `<value>${colorValue(transition.type === 'fade-black' ? '#000000' : '#FFFFFF')}</value>`,
+        ),
+      );
+    case 'wipe':
+      return effect(
+        'Edge Wipe',
+        'Wipe',
+        2,
+        transitionParameter(
+          'directionofwipe',
+          'Angle',
+          '<valuemin>-360</valuemin><valuemax>360</valuemax><value>90</value>',
+        ),
+      );
+    default:
+      return effect('Cross Dissolve', 'Dissolve', 0);
+  }
+}
+
+function transitionItem(
+  transition: PremiereTransition,
+  cutFrame: number,
+  sequence: PremiereSequence,
+): string {
+  const cutPointTicks = Math.round((transition.halfFrames / sequence.fps) * premiereTicksPerSecond);
+
+  return `<transitionitem><start>${cutFrame - transition.halfFrames}</start><end>${cutFrame + transition.halfFrames}</end><alignment>center</alignment><cutPointTicks>${cutPointTicks}</cutPointTicks>${rateElement(sequence.fps)}${transitionEffect(transition)}</transitionitem>`;
 }
 
 /*
@@ -180,12 +251,31 @@ function timeRemapFilter(
   return `<filter><effect><name>Time Remap</name><effectid>timeremap</effectid><effectcategory>motion</effectcategory><effecttype>motion</effecttype><mediatype>${mediaType}</mediatype>${parameter('variablespeed', '<valuemin>0</valuemin><valuemax>1</valuemax><value>0</value>')}${parameter('speed', `<valuemin>-100000</valuemin><valuemax>100000</valuemax><value>${formatNumber(item.speed * 100)}</value>`)}${parameter('reverse', '<value>FALSE</value>')}${parameter('frameblending', '<value>FALSE</value>')}${parameter('graphdict', `<valuemin>0</valuemin><valuemax>${media.durationFrames}</valuemax><value>0</value><keyframe><when>0</when><value>0</value><speedvirtualkf>TRUE</speedvirtualkf><speedkfin>TRUE</speedkfin></keyframe><keyframe><when>${duration}</when><value>${media.durationFrames}</value><speedvirtualkf>TRUE</speedvirtualkf><speedkfout>TRUE</speedkfout></keyframe><interpolation><name>FCPCurve</name></interpolation>`)}</effect></filter>`;
 }
 
+/*
+ * Kiểu chữ Premiere đọc từ XML: 0 thường, 1 nghiêng, 2 đậm, 3 đậm nghiêng; căn lề 1 trái, 2 giữa,
+ * 3 phải. Viền, nền, bóng, gạch chân và giãn dòng không có trong bộ tạo chữ của FCP XML.
+ */
+function textFontStyle(text: ProjectTextStyle): string {
+  return String((text.bold ? 2 : 0) + (text.italic ? 1 : 0));
+}
+
+const textAlignments = { left: '1', center: '2', right: '3' } as const;
+
+// Premiere tìm font theo tên PostScript (trùng tên tệp TTF kèm gói); máy chưa cài thì thay font mặc định.
+function textFontName(text: ProjectTextStyle): string {
+  const font = findProjectTextFont(text.font);
+  return font ? font.regular.replace(/\.ttf$/, '') : textFont;
+}
+
 function textItem(item: PremiereTextItem, id: string, sequence: PremiereSequence): string {
-  const { content, size, color, bold } = item.text;
-  const generator = `<effect><name>Text</name><effectid>Text</effectid><effectcategory>Text</effectcategory><effecttype>generator</effecttype><mediatype>video</mediatype>${parameter('str', 'Text', escapeXml(content))}${parameter('fontname', 'Font', textFont)}${parameter('fontsize', 'Size', formatNumber(size * textSizeFactor))}${parameter('fontstyle', 'Style', bold ? boldFontStyle : plainFontStyle)}${parameter('fontalign', 'Alignment', '2')}${parameter('fontcolor', 'Font Color', colorValue(color))}${parameter('origin', 'Origin', `<horiz>${formatNumber(item.transform.x / 2)}</horiz><vert>${formatNumber(-item.transform.y / 2 + size * textAnchorOffset)}</vert>`)}</effect>`;
+  const { size, color } = item.text;
+  const content = applyProjectTextCase(item.text.content, item.text.textCase);
+  // XML đổi ký tự xuống dòng thành LF và Premiere nối dính các dòng; chỉ CR viết dạng &#13; mới xuống dòng.
+  const text = escapeXml(content).replace(/\r?\n/g, '&#13;');
+  const generator = `<effect><name>Text</name><effectid>Text</effectid><effectcategory>Text</effectcategory><effecttype>generator</effecttype><mediatype>video</mediatype>${parameter('str', 'Text', text)}${parameter('fontname', 'Font', escapeXml(textFontName(item.text)))}${parameter('fontsize', 'Size', formatNumber(size * textSizeFactor))}${parameter('fontstyle', 'Style', textFontStyle(item.text))}${parameter('fontalign', 'Alignment', textAlignments[item.text.align ?? 'center'])}${parameter('fontcolor', 'Font Color', colorValue(color))}${parameter('origin', 'Origin', `<horiz>${formatNumber(item.transform.x / 2)}</horiz><vert>${formatNumber(-item.transform.y / 2 + size * textAnchorOffset)}</vert>`)}</effect>`;
 
   // Premiere bỏ qua Basic Motion trên chữ nên vị trí chỉ đặt qua origin.
-  return `<generatoritem id="${id}"><name>${escapeXml(content)}</name><enabled>TRUE</enabled><duration>${item.endFrame - item.startFrame}</duration>${clipTiming(item, sequence)}${generator}</generatoritem>`;
+  return `<generatoritem id="${id}"><name>${escapeXml(content.replace(/\r?\n/g, ' '))}</name><enabled>TRUE</enabled><duration>${item.endFrame - item.startFrame}</duration>${clipTiming(item, sequence)}${generator}</generatoritem>`;
 }
 
 function audioLevelsEffect(level: string): string {
@@ -291,6 +381,7 @@ export function buildPremiereXml(sequence: PremiereSequence): string {
     const trackIndex = backgroundTrackCount + videoTracks.length;
     const videoItems: string[] = [];
     const audioItems: string[] = [];
+    let incomingTransition: PremiereTransition | undefined;
 
     for (const item of track.items) {
       const id = `clipitem-${++clipIndex}`;
@@ -314,9 +405,21 @@ export function buildPremiereXml(sequence: PremiereSequence): string {
         : '';
       const name = escapeXml(media.file);
 
+      const handles = {
+        before: incomingTransition?.halfFrames ?? 0,
+        after: item.transitionOut?.halfFrames ?? 0,
+      };
+
       videoItems.push(
-        `<clipitem id="${id}"><name>${name}</name><enabled>TRUE</enabled><duration>${scaledDuration(item, media)}</duration>${clipTiming(item, sequence)}${fileElement(media, sequence, writtenFiles)}${motionFilter(item.transform, media.width, media.height, sequence)}${opacityFilter(item.transform)}${timeRemapFilter(item, media, 'video')}${links}</clipitem>`,
+        `<clipitem id="${id}"><name>${name}</name><enabled>TRUE</enabled><duration>${scaledDuration(item, media)}</duration>${clipTiming(item, sequence, handles, media.kind === 'image')}${fileElement(media, sequence, writtenFiles)}${motionFilter(item.transform, media.width, media.height, sequence)}${opacityFilter(item.transform)}${timeRemapFilter(item, media, 'video')}${links}</clipitem>`,
       );
+
+      // transitionitem nằm giữa hai clip trong track và cũng được tính vào clipindex của link.
+      incomingTransition = item.transitionOut;
+
+      if (item.transitionOut) {
+        videoItems.push(transitionItem(item.transitionOut, item.endFrame, sequence));
+      }
 
       if (media.audio) {
         audioItems.push(

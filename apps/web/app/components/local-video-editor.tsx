@@ -10,6 +10,7 @@ import {
 } from '@dnd-kit/core';
 import { Button, Tooltip } from 'antd';
 import {
+  Blend,
   Clapperboard,
   LoaderCircle,
   Minimize2,
@@ -32,7 +33,18 @@ import { PreviewSelection } from './preview-selection';
 import { ProjectMenu, ProjectSaveStatus } from './project-menu';
 import { PropertiesPanel, TextPanel, type ClipChanges } from './properties-panel';
 import { TimelineLayers } from './timeline-layers';
-import type { AssetResponse, ProjectCanvas } from '@ag-go-video-editor/shared';
+import { TransitionPanel, TransitionProperties } from './transition-panel';
+import {
+  getTransitionLayerStyle,
+  TransitionCompanionLayer,
+  useTransitionCompanionSync,
+} from './transition-companion-layer';
+import {
+  defaultTransitionDuration,
+  type AssetResponse,
+  type ProjectCanvas,
+  type ProjectTransitionType,
+} from '@ag-go-video-editor/shared';
 import { useEditorLayout } from '../hooks/use-editor-layout';
 import { useFilmstripFrameManager } from '../hooks/use-filmstrip-frame-manager';
 import { useMediaUploads } from '../hooks/use-media-uploads';
@@ -65,6 +77,12 @@ import {
   getOriginalCanvas,
 } from '../lib/canvas';
 import { libraryWidthRange, timelineHeightRange } from '../lib/editor-layout';
+import { useTextFonts } from '../lib/text-fonts';
+import {
+  getTransitionPreviewState,
+  type TransitionCompanion,
+  type TransitionPreviewState,
+} from '../lib/timeline-transitions';
 import { readTimelineZoom, writeTimelineZoom } from '../lib/timeline-zoom-storage';
 import {
   clampTimelineTime,
@@ -72,6 +90,7 @@ import {
   timelineComparisonEpsilon,
   type TimelineClip,
   type TimelineClipTransform,
+  type TimelineClipTransition,
   type TimelineTrimEdge,
 } from '../lib/timeline';
 import {
@@ -83,6 +102,7 @@ import {
 } from '../lib/timeline-layers';
 import {
   addTimelineClip,
+  applyTimelineTransitionToAll,
   createTextClip,
   createTimelineClip,
   deleteTimelineTrackClip,
@@ -93,9 +113,11 @@ import {
   getTimelineClipEnd,
   getTimelineCutTarget,
   getTimelineTracksDuration,
+  getTimelineTransitionJoints,
   moveTimelineClip,
   removeTimelineClipSide,
   setTimelineClipSpeed,
+  setTimelineTransition,
   splitTimelineTrackClip,
   toggleTimelineTrackMute,
   trimTimelineTrackClip,
@@ -103,6 +125,7 @@ import {
   type TimelineCutSide,
   type TimelineDropTarget,
   type TimelineTrack,
+  type TimelineTransitionJoint,
 } from '../lib/timeline-tracks';
 import {
   beginTimelineTrimTransaction,
@@ -177,6 +200,13 @@ type EditorAction =
     }
   | { type: 'delete-timeline-clip'; clipId: string }
   | { type: 'toggle-track-mute'; trackId: string }
+  | {
+      type: 'set-timeline-transition';
+      leftClipId: string;
+      transition: TimelineClipTransition | null;
+      transient: boolean;
+    }
+  | { type: 'apply-transition-to-all'; transition: TimelineClipTransition }
   | { type: 'update-timeline-clip'; clipId: string; changes: ClipChanges; transient: boolean }
   | { type: 'begin-timeline-trim'; clipId: string }
   | { type: 'commit-timeline-trim' }
@@ -228,6 +258,7 @@ interface PreviewWorkspaceProps {
   target: LocalVideoPreviewTarget | null;
   timelineTime: number;
   tracks: TimelineTrack[];
+  transition: TransitionPreviewState;
   onCanvasChange: (canvas: ProjectCanvas) => void;
   onBackgroundChange: (background: string) => void;
   onTransformStart: () => void;
@@ -474,6 +505,34 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
           : commitTimelineEdit(state.timelineHistory, snapshot),
       };
     }
+    case 'set-timeline-transition': {
+      const snapshot = {
+        ...state.timelineHistory.present,
+        tracks: setTimelineTransition(
+          state.timelineHistory.present.tracks,
+          action.leftClipId,
+          action.transition,
+        ),
+      };
+
+      return {
+        ...state,
+        timelineHistory: action.transient
+          ? updateTimelineTrimTransaction(state.timelineHistory, snapshot)
+          : commitTimelineEdit(state.timelineHistory, snapshot),
+      };
+    }
+    case 'apply-transition-to-all':
+      return {
+        ...state,
+        timelineHistory: commitTimelineEdit(state.timelineHistory, {
+          ...state.timelineHistory.present,
+          tracks: applyTimelineTransitionToAll(
+            state.timelineHistory.present.tracks,
+            action.transition,
+          ),
+        }),
+      };
     case 'toggle-track-mute':
       return {
         ...state,
@@ -561,7 +620,7 @@ function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   );
 }
 
-type LeftPanel = 'media' | 'audio' | 'text';
+type LeftPanel = 'media' | 'audio' | 'text' | 'transition';
 
 interface ToolRailItem {
   panel: LeftPanel;
@@ -573,6 +632,7 @@ const toolRailItems: ToolRailItem[] = [
   { panel: 'media', label: 'Phương tiện', icon: Clapperboard },
   { panel: 'audio', label: 'Âm thanh', icon: Music },
   { panel: 'text', label: 'Văn bản', icon: Type },
+  { panel: 'transition', label: 'Chuyển cảnh', icon: Blend },
 ];
 
 function ToolRail({
@@ -621,6 +681,7 @@ function PreviewWorkspace({
   target,
   timelineTime,
   tracks,
+  transition,
   onCanvasChange,
   onBackgroundChange,
   onTransformStart,
@@ -631,6 +692,8 @@ function PreviewWorkspace({
 }: PreviewWorkspaceProps) {
   const [stageElement, setStageElement] = useState<HTMLDivElement | null>(null);
   const stageSize = useElementSize(stageElement);
+  // Đo lại khung chọn chữ khi font của chữ đang chọn nạp xong.
+  useTextFonts([selection?.clip.text?.font]);
   const isTimelineMode = target?.mode === 'timeline' || isTimelineGap;
   // Dòng thời gian xem trong khung đúng tỉ lệ dự án; thư viện thì dùng cả vùng xem trước.
   const frame = isTimelineMode
@@ -665,6 +728,25 @@ function PreviewWorkspace({
   const isVideoMedia = media?.kind === 'video' || media?.kind === 'audio';
   const firstPlayerIsActive = isVideoMedia && activePlayerIndex === 0;
   const secondPlayerIsActive = isVideoMedia && activePlayerIndex === 1;
+  const transitionState = isTimelineMode ? transition : null;
+  const attachCompanionVideo = useTransitionCompanionSync(
+    transitionState?.companions ?? [],
+    timelineTime,
+    isPlaying,
+  );
+  const renderCompanions = (role: TransitionCompanion['role']) =>
+    transitionState?.companions
+      .filter((companion) => companion.role === role)
+      .map((companion) => (
+        <TransitionCompanionLayer
+          key={companion.key}
+          companion={companion}
+          media={mediaItems.find((item) => item.id === companion.clip.mediaId)}
+          frame={frame}
+          background={background}
+          attachVideo={attachCompanionVideo(companion.key)}
+        />
+      ));
   const isVideoLoading = useVideoLoading(
     activePlayerIndex === 0 ? firstPlayerRef : secondPlayerRef,
     isVideoMedia,
@@ -702,39 +784,60 @@ function PreviewWorkspace({
         >
           {/* Nội dung bị cắt theo khung; khung chọn nằm ngoài để tay nắm ở góc vẫn bấm được khi lớp phủ kín khung. */}
           <div className="preview-canvas-content">
-            <video
-              ref={firstPlayerRef}
-              style={mainStyle}
-              className={`local-video-player ${
-                firstPlayerIsActive ? 'local-video-player-active' : 'local-video-player-standby'
-              }`}
-              preload="auto"
-              controls={showLibraryControls && firstPlayerIsActive}
-              playsInline
-              aria-hidden={!firstPlayerIsActive}
+            {/* Chuyển cảnh: clip trước chạy tiếp nằm dưới, clip sau phát sớm nằm trên lớp bộ phát chính. */}
+            {renderCompanions('outgoing')}
+            <div
+              className="preview-main-layer"
+              style={
+                transitionState?.main
+                  ? getTransitionLayerStyle(transitionState.main, background)
+                  : undefined
+              }
             >
-              Trình duyệt của bạn không hỗ trợ phát video.
-            </video>
-            <video
-              ref={secondPlayerRef}
-              style={mainStyle}
-              className={`local-video-player ${
-                secondPlayerIsActive ? 'local-video-player-active' : 'local-video-player-standby'
-              }`}
-              preload="auto"
-              controls={showLibraryControls && secondPlayerIsActive}
-              playsInline
-              aria-hidden={!secondPlayerIsActive}
-            >
-              Trình duyệt của bạn không hỗ trợ phát video.
-            </video>
-            {media?.kind === 'image' ? (
-              // eslint-disable-next-line @next/next/no-img-element -- ảnh từ blob/R2 qua redirect, next/image không tối ưu được.
-              <img
-                className="local-image-preview"
-                src={media.objectUrl}
-                alt={media.name}
+              <video
+                ref={firstPlayerRef}
                 style={mainStyle}
+                className={`local-video-player ${
+                  firstPlayerIsActive ? 'local-video-player-active' : 'local-video-player-standby'
+                }`}
+                preload="auto"
+                controls={showLibraryControls && firstPlayerIsActive}
+                playsInline
+                aria-hidden={!firstPlayerIsActive}
+              >
+                Trình duyệt của bạn không hỗ trợ phát video.
+              </video>
+              <video
+                ref={secondPlayerRef}
+                style={mainStyle}
+                className={`local-video-player ${
+                  secondPlayerIsActive ? 'local-video-player-active' : 'local-video-player-standby'
+                }`}
+                preload="auto"
+                controls={showLibraryControls && secondPlayerIsActive}
+                playsInline
+                aria-hidden={!secondPlayerIsActive}
+              >
+                Trình duyệt của bạn không hỗ trợ phát video.
+              </video>
+              {media?.kind === 'image' ? (
+                // eslint-disable-next-line @next/next/no-img-element -- ảnh từ blob/R2 qua redirect, next/image không tối ưu được.
+                <img
+                  className="local-image-preview"
+                  src={media.objectUrl}
+                  alt={media.name}
+                  style={mainStyle}
+                />
+              ) : null}
+            </div>
+            {renderCompanions('incoming')}
+            {transitionState?.dip ? (
+              <div
+                className="transition-dip"
+                style={{
+                  background: transitionState.dip.color,
+                  opacity: transitionState.dip.opacity,
+                }}
               />
             ) : null}
             {isTimelineMode && frame.width > 0 ? (
@@ -812,6 +915,8 @@ export function LocalVideoEditor() {
   const [canvas, setCanvas] = useState<ProjectCanvas>(defaultProjectCanvas);
   const [background, setBackground] = useState(defaultCanvasBackground);
   const [leftPanel, setLeftPanel] = useState<LeftPanel>('media');
+  // Điểm nối đang chọn (id clip bên trái); không thuộc lịch sử hoàn tác như chọn clip.
+  const [selectedJointClipId, setSelectedJointClipId] = useState<string | null>(null);
   const editorLayout = useEditorLayout();
   const { layout } = editorLayout;
   const transformStartRef = useRef<{ transform: TimelineClipTransform; textSize: number } | null>(
@@ -1310,7 +1415,49 @@ export function LocalVideoEditor() {
   };
 
   const handleClearSelection = () => {
+    setSelectedJointClipId(null);
     dispatch({ type: 'clear-timeline-selection' });
+  };
+
+  const openLeftPanel = (panel: LeftPanel) => {
+    setLeftPanel(panel);
+
+    if (layout.isLibraryCollapsed) {
+      editorLayout.toggleLibrary();
+    }
+  };
+
+  const handleSelectJoint = (leftClipId: string) => {
+    dispatch({ type: 'clear-timeline-selection' });
+    setSelectedJointClipId(leftClipId);
+    openLeftPanel('transition');
+  };
+
+  const handleTransitionChange = (
+    leftClipId: string,
+    transition: TimelineClipTransition | null,
+    transient: boolean,
+  ) => {
+    pauseTimelinePlayback();
+    dispatch({ type: 'set-timeline-transition', leftClipId, transition, transient });
+  };
+
+  const handlePickTransition = (type: ProjectTransitionType) => {
+    if (!transitionTargetJoint) {
+      return;
+    }
+
+    handleTransitionChange(
+      transitionTargetJoint.leftClipId,
+      {
+        type,
+        duration: transitionTargetJoint.transition?.duration ?? defaultTransitionDuration,
+      },
+      false,
+    );
+    setSelectedJointClipId(transitionTargetJoint.leftClipId);
+    dispatch({ type: 'clear-timeline-selection' });
+    showTimelineEdit();
   };
 
   const handleAddText = () => {
@@ -1410,6 +1557,11 @@ export function LocalVideoEditor() {
     () => new Map(editorState.mediaItems.map((media) => [media.id, media.duration])),
     [editorState.mediaItems],
   );
+  const transitionPreview = getTransitionPreviewState(
+    timelineTracks,
+    safeTimelineTime,
+    mediaDurations,
+  );
   const timelinePosition = getTimelinePositionAtTime(
     playbackSegments,
     safeTimelineTime,
@@ -1418,6 +1570,15 @@ export function LocalVideoEditor() {
   const selectedTimelineClip = selectedClipId
     ? (findTimelineClip(timelineTracks, selectedClipId)?.clip ?? null)
     : null;
+  const transitionJoints = getTimelineTransitionJoints(timelineTracks);
+  const selectedJoint =
+    transitionJoints.find((joint) => joint.leftClipId === selectedJointClipId) ?? null;
+  // Bảng chuyển cảnh áp vào điểm nối đang chọn, hoặc điểm nối sau (clip cuối thì trước) clip đang chọn.
+  const transitionTargetJoint: TimelineTransitionJoint | null =
+    selectedJoint ??
+    transitionJoints.find((joint) => joint.leftClipId === selectedClipId) ??
+    transitionJoints.find((joint) => joint.rightClipId === selectedClipId) ??
+    null;
   const isTrimTransactionActive = timelineHistory.trimTransactionStart !== null;
   const timelineCutPosition = isTrimTransactionActive
     ? null
@@ -1568,6 +1729,7 @@ export function LocalVideoEditor() {
 
   const handleTimelineClipSelect = (clip: TimelineClip) => {
     if (!didDndDragRef.current) {
+      setSelectedJointClipId(null);
       dispatch({ type: 'select-timeline-clip', clip });
     }
   };
@@ -1746,6 +1908,9 @@ export function LocalVideoEditor() {
       if (!isTrimTransactionActive) {
         handleDeleteSelectedClip();
       }
+    } else if ((key === 'delete' || key === 'backspace') && selectedJoint?.transition) {
+      event.preventDefault();
+      handleTransitionChange(selectedJoint.leftClipId, null, false);
     } else if (key === 'arrowleft' || key === 'arrowright') {
       event.preventDefault();
       const direction = key === 'arrowleft' ? -1 : 1;
@@ -1792,19 +1957,12 @@ export function LocalVideoEditor() {
         onDragCancel={handleDragCancel}
         onDragEnd={handleDragEnd}
       >
-        <ToolRail
-          activePanel={leftPanel}
-          onSelectPanel={(panel) => {
-            setLeftPanel(panel);
-
-            if (layout.isLibraryCollapsed) {
-              editorLayout.toggleLibrary();
-            }
-          }}
-        />
+        <ToolRail activePanel={leftPanel} onSelectPanel={openLeftPanel} />
         <div className="editor-side-panel">
           {layout.isLibraryCollapsed ? null : leftPanel === 'text' ? (
             <TextPanel onAddText={handleAddText} />
+          ) : leftPanel === 'transition' ? (
+            <TransitionPanel joint={transitionTargetJoint} onSelect={handlePickTransition} />
           ) : (
             <MediaLibrary
               filter={leftPanel === 'audio' ? 'audio' : 'all'}
@@ -1904,6 +2062,7 @@ export function LocalVideoEditor() {
               target={previewTarget}
               timelineTime={safeTimelineTime}
               tracks={timelineTracks}
+              transition={transitionPreview}
               onCanvasChange={(nextCanvas) => {
                 // Khung tỉ lệ chỉ vẽ khi xem theo dòng thời gian; đổi tỉ lệ thì chuyển sang để thấy ngay.
                 setCanvas(nextCanvas);
@@ -1919,7 +2078,24 @@ export function LocalVideoEditor() {
               onTransformCancel={handlePreviewTransformCancel}
               onClearSelection={handleClearSelection}
             />
-            {selectedTimelineClip ? (
+            {selectedJoint ? (
+              <TransitionProperties
+                joint={selectedJoint}
+                onChange={(transition, transient) =>
+                  handleTransitionChange(selectedJoint.leftClipId, transition, transient)
+                }
+                onEditStart={() => {
+                  pauseTimelinePlayback();
+                  dispatch({ type: 'begin-timeline-trim', clipId: selectedJoint.leftClipId });
+                }}
+                onEditEnd={() => dispatch({ type: 'commit-timeline-trim' })}
+                onApplyToAll={(transition) => {
+                  pauseTimelinePlayback();
+                  dispatch({ type: 'apply-transition-to-all', transition });
+                }}
+                onRemove={() => handleTransitionChange(selectedJoint.leftClipId, null, false)}
+              />
+            ) : selectedTimelineClip ? (
               <PropertiesPanel
                 canvas={canvas}
                 clip={selectedTimelineClip}
@@ -1945,6 +2121,9 @@ export function LocalVideoEditor() {
             tracks={timelineTracks}
             mediaItems={editorState.mediaItems}
             selectedClipId={selectedClipId}
+            transitionJoints={transitionJoints}
+            selectedJointClipId={selectedJoint?.leftClipId ?? null}
+            onSelectJoint={handleSelectJoint}
             filmstripManager={filmstripFrameManager}
             currentTimelineTime={safeTimelineTime}
             zoomRequest={timelineZoomRequest}

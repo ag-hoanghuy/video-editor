@@ -439,3 +439,123 @@ describe('toCapcutTimeline', () => {
     ).toThrow(/chưa có clip/);
   });
 });
+
+describe('toCapcutTimeline với chuyển cảnh và kiểu chữ', () => {
+  const timeline = toCapcutTimeline(
+    project({
+      tracks: [
+        {
+          id: 'main',
+          muted: false,
+          clips: [
+            {
+              id: 'a',
+              kind: 'video',
+              assetId: video.id,
+              start: 0,
+              trimStart: 0,
+              trimEnd: 4,
+              transition: { type: 'wipe', duration: 0.8 },
+            },
+            {
+              id: 'b',
+              kind: 'image',
+              assetId: image.id,
+              start: 4,
+              trimStart: 0,
+              trimEnd: 1,
+              transition: { type: 'zoom', duration: 3 },
+            },
+            {
+              id: 'c',
+              kind: 'video',
+              assetId: video.id,
+              start: 5,
+              trimStart: 4,
+              trimEnd: 8,
+              transition: { type: 'dissolve', duration: 1 },
+            },
+          ],
+        },
+        {
+          id: 'overlay',
+          muted: false,
+          clips: [
+            {
+              id: 't',
+              kind: 'text',
+              start: 0,
+              trimStart: 0,
+              trimEnd: 3,
+              text: {
+                content: 'xin chào việt nam',
+                size: 12,
+                color: '#ffdc00',
+                bold: false,
+                font: 'montserrat',
+                italic: true,
+                underline: true,
+                align: 'left',
+                textCase: 'upper',
+                lineHeight: 1.5,
+                strokeColor: '#000000',
+                strokeWidth: 0.12,
+                backgroundColor: '#7c3aed',
+                shadow: true,
+              },
+            },
+            {
+              id: 'u',
+              kind: 'text',
+              start: 3,
+              trimStart: 0,
+              trimEnd: 2,
+              text: { content: 'Chữ thường', size: 10, color: '#FFFFFF', bold: true, font: 'lora' },
+            },
+          ],
+        },
+      ],
+    }),
+    assets,
+  );
+  const [mainTrack, textTrack] = timeline.tracks;
+  const mainClips = (mainTrack?.clips ?? []) as MediaClip[];
+
+  it('gắn hiệu ứng thư viện CapCut vào clip trái, kẹp theo nửa clip ngắn hơn, clip cuối không có', () => {
+    expect(mainClips[0]?.transition).toEqual({
+      name: 'Right Wipe',
+      effectId: '7622987687233948935',
+      categoryId: '123456',
+      categoryName: 'heycan_search_transition',
+      isOverlap: true,
+      durationMs: 500,
+    });
+    expect(mainClips[1]?.transition).toMatchObject({ name: 'Pull in', durationMs: 500 });
+    expect(mainClips[2]?.transition).toBeUndefined();
+    expect(() => validateTimeline(timeline)).not.toThrow();
+  });
+
+  it('chữ hoa áp vào nội dung, đổi kiểu chữ và font sang trường của CapCut', () => {
+    expect(textTrack?.clips[0]).toMatchObject({
+      text: 'XIN CHÀO VIỆT NAM',
+      color: '#FFDC00',
+      italic: true,
+      underline: true,
+      align: 'left',
+      lineSpacing: 0.32,
+      stroke: { color: '#000000', width: 0.12 },
+      backgroundColor: '#7C3AED',
+      shadow: true,
+      font: { resourceId: '7540633113777540353', title: 'Montserrat' },
+    });
+    expect(textTrack?.clips[1]).toEqual({
+      text: 'Chữ thường',
+      startMs: 3000,
+      durationMs: 2000,
+      size: 10,
+      color: '#FFFFFF',
+      bold: true,
+      layout: { x: 0, y: 0 },
+    });
+  });
+});

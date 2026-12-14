@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { assignMaterialIds, buildDraftContent, buildDraftMeta } from './build-draft';
 import { DRAFT_PATH_TOKEN } from './config';
-import type { Timeline } from './types';
+import type { TextClip, Timeline } from './types';
 
 const timeline: Timeline = {
   name: 'Thu_nhac',
@@ -219,5 +219,132 @@ describe('buildDraftContent với âm thanh', () => {
       width: 0,
       height: 0,
     });
+  });
+});
+
+describe('buildDraftContent với chuyển cảnh', () => {
+  const { content } = build({
+    ...timeline,
+    tracks: [
+      {
+        kind: 'media',
+        clips: [
+          {
+            assetId: 'v',
+            startMs: 0,
+            durationMs: 3000,
+            transition: {
+              name: 'Mix',
+              effectId: '6724845717472416269',
+              categoryId: '2037709433',
+              categoryName: 'Classic',
+              isOverlap: true,
+              durationMs: 500,
+            },
+          },
+          { assetId: 'v', startMs: 3000, durationMs: 3000, sourceStartMs: 3000 },
+        ],
+      },
+    ],
+  });
+
+  it('material transition như CapCut tự lưu, tham chiếu từ clip bên trái; vị trí clip giữ nguyên', () => {
+    const [left, right] = content.tracks[0].segments;
+    const transition = content.materials.transitions[0];
+
+    expect(transition).toMatchObject({
+      type: 'transition',
+      name: 'Mix',
+      effect_id: '6724845717472416269',
+      resource_id: '6724845717472416269',
+      third_resource_id: '6724845717472416269',
+      duration: 500000,
+      is_overlap: true,
+      category_id: '2037709433',
+      category_name: 'Classic',
+      platform: 'all',
+      source_platform: 1,
+      path: '',
+    });
+    expect(left.extra_material_refs).toContain(transition.id);
+    expect(right.extra_material_refs).not.toContain(transition.id);
+    expect(left.target_timerange).toEqual({ start: 0, duration: 3000000 });
+    expect(right.target_timerange).toEqual({ start: 3000000, duration: 3000000 });
+  });
+});
+
+describe('buildDraftContent với kiểu chữ', () => {
+  const textTimeline = (clip: Partial<TextClip>): Timeline => ({
+    ...timeline,
+    tracks: [
+      {
+        kind: 'text',
+        clips: [{ text: 'Xin chào\nViệt Nam', startMs: 0, durationMs: 2000, ...clip }],
+      },
+    ],
+  });
+  const material = (clip: Partial<TextClip>) => {
+    const text = build(textTimeline(clip)).content.materials.texts[0];
+    return { ...text, content: JSON.parse(text.content) };
+  };
+
+  it('mặc định giữ như bản đã kiểm: căn giữa, không viền/nền/bóng, check_flag 7', () => {
+    const text = material({});
+
+    expect(text).toMatchObject({
+      alignment: 1,
+      line_spacing: 0.02,
+      check_flag: 7,
+      underline: false,
+    });
+    expect(text.background_style).toBeUndefined();
+    expect(text.content.styles[0]).toMatchObject({ italic: false, underline: false, strokes: [] });
+    expect(text.content.styles[0].shadows).toBeUndefined();
+  });
+
+  it('nghiêng, gạch chân, căn phải, giãn dòng, viền, nền, bóng như mẫu CapCut 9.9.0.4252', () => {
+    const text = material({
+      italic: true,
+      underline: true,
+      align: 'right',
+      lineSpacing: 0.32,
+      stroke: { color: '#000000', width: 0.06 },
+      backgroundColor: '#FFDC00',
+      shadow: true,
+    });
+    const style = text.content.styles[0];
+
+    expect(text).toMatchObject({
+      alignment: 2,
+      line_spacing: 0.32,
+      underline: true,
+      check_flag: 63,
+      border_color: '#000000',
+      border_width: 0.06,
+      background_style: 1,
+      background_color: '#ffdc00',
+      background_round_radius: 0.4,
+    });
+    expect(style).toMatchObject({
+      italic: true,
+      underline: true,
+      useLetterColor: true,
+      strokes: [{ alpha: 1, width: 0.06, content: { solid: { color: [0, 0, 0] } } }],
+      shadows: [{ alpha: 0.65, angle: -45, distance: 8, feather: 0.15 }],
+    });
+  });
+
+  it('font thư viện CapCut ghi theo resource id ở material và style', () => {
+    const text = material({ font: { resourceId: '7540633113777540353', title: 'Montserrat' } });
+
+    expect(text.font_resource_id).toBe('7540633113777540353');
+    expect(text.fonts[0]).toMatchObject({
+      resource_id: '7540633113777540353',
+      effect_id: '7540633113777540353',
+      title: 'Montserrat',
+      category_id: 'preset',
+      source_platform: 1,
+    });
+    expect(text.content.styles[0].font).toEqual({ path: '', id: '7540633113777540353' });
   });
 });

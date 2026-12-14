@@ -388,3 +388,62 @@ describe('toPremiereSequence', () => {
     ).toThrow(/chưa có clip/);
   });
 });
+
+describe('toPremiereSequence với chuyển cảnh', () => {
+  const sequence = toPremiereSequence(
+    project({
+      tracks: [
+        {
+          id: 'main',
+          muted: false,
+          clips: [
+            {
+              id: 'a',
+              kind: 'video',
+              assetId: video.id,
+              start: 0,
+              trimStart: 1,
+              trimEnd: 5,
+              transition: { type: 'dissolve', duration: 1 },
+            },
+            {
+              id: 'b',
+              kind: 'video',
+              assetId: video.id,
+              start: 4,
+              trimStart: 0.2,
+              trimEnd: 3.2,
+              transition: { type: 'wipe', duration: 1 },
+            },
+            {
+              id: 'c',
+              kind: 'image',
+              assetId: image.id,
+              start: 7,
+              trimStart: 0,
+              trimEnd: 0.5,
+              transition: { type: 'zoom', duration: 1 },
+            },
+            { id: 'd', kind: 'video', assetId: video.id, start: 7.5, trimStart: 9, trimEnd: 10 },
+          ],
+        },
+      ],
+    }),
+    assets,
+    new Map(),
+  );
+  const items = sequence.tracks[0]?.items ?? [];
+  const transitionOf = (index: number) => {
+    const item = items[index];
+    return item?.type === 'media' ? item.transitionOut : undefined;
+  };
+
+  it('nửa chuyển cảnh theo khung hình, kẹp theo phần nguồn còn có ở hai đầu', () => {
+    // b chỉ còn 0,2 giây (6 khung) nguồn phía trước nên chuyển cảnh a→b ngắn lại còn 2 × 6 khung.
+    expect(transitionOf(0)).toEqual({ type: 'dissolve', halfFrames: 6 });
+    // c là ảnh dài 0,5 giây: kẹp nửa clip ngắn hơn = 0,25 giây → 4 khung mỗi bên.
+    expect(transitionOf(1)).toEqual({ type: 'wipe', halfFrames: 4 });
+    expect(transitionOf(2)).toEqual({ type: 'zoom', halfFrames: 4 });
+    expect(transitionOf(3)).toBeUndefined();
+  });
+});

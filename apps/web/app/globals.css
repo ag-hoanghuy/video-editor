@@ -913,13 +913,12 @@ video:focus-visible,
 .timeline-layer-text {
   position: absolute;
   /* left: 50% làm vùng co giãn chỉ còn nửa khung; đặt rộng theo nội dung để chữ xuống dòng ở 90% như CapCut. */
+  /* Lề hộp nền nằm ngoài 90% để chữ xuống dòng ở cùng chỗ với MP4. */
+  box-sizing: content-box;
   width: max-content;
   max-width: 90%;
   transform: translate(-50%, -50%);
-  font-family: Inter, 'Segoe UI', Arial, sans-serif;
-  line-height: 1.2;
   overflow-wrap: break-word;
-  text-align: center;
   white-space: pre-wrap;
 }
 
@@ -1859,6 +1858,62 @@ video:focus-visible,
   font-size: 0.72rem;
 }
 
+/* Phần chữ: thanh định dạng và lưới kiểu cài sẵn như CapCut web. */
+.text-font-select {
+  width: 100%;
+}
+
+.text-format-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.text-size-select.ant-select {
+  width: 72px;
+}
+
+.text-format-toggle.ant-btn {
+  color: var(--text-primary);
+}
+
+.text-format-toggle-active.ant-btn {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.text-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.text-preset-tile {
+  display: grid;
+  height: 52px;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--surface-control);
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.text-preset-tile:hover {
+  border-color: var(--border-subtle);
+}
+
+.text-preset-tile-active {
+  border-color: var(--accent);
+}
+
+.text-preset-sample {
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
 /* Mục Nền trong menu Tỷ lệ khung hình. */
 .canvas-ratio-popup {
   overflow: hidden;
@@ -1919,4 +1974,105 @@ video:focus-visible,
 .properties-number.properties-number-compact {
   width: 92px;
   flex: 0 0 auto;
+}
+
+/* Chuyển cảnh: lưới hiệu ứng ở bảng trái. */
+.transition-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  align-content: start;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.transition-tile {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--surface-card);
+  color: var(--text-primary);
+  cursor: pointer;
+  font: inherit;
+}
+
+.transition-tile:hover:not(:disabled) {
+  background: var(--surface-raised);
+}
+
+.transition-tile:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.transition-tile-active {
+  border-color: var(--accent);
+}
+
+.transition-tile-sample {
+  display: grid;
+  height: 56px;
+  place-items: center;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #3a3c42 0 50%, #55585f 50% 100%);
+  color: var(--text-primary);
+}
+
+.transition-tile-label {
+  font-size: 0.72rem;
+  text-align: center;
+}
+
+/* Điểm nối giữa hai clip track chính: trên clip thường nhưng dưới clip đang chọn để tay kéo mép vẫn kéo được. */
+.timeline-transition-joint {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  display: grid;
+  height: 18px;
+  place-items: center;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgb(255 255 255 / 55%);
+  border-radius: 4px;
+  background: rgb(14 14 17 / 82%);
+  color: var(--text-primary);
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.timeline-transition-joint:hover,
+.timeline-transition-joint-filled,
+.timeline-transition-joint-selected {
+  opacity: 1;
+}
+
+.timeline-transition-joint-filled {
+  height: 22px;
+  border-color: rgb(255 255 255 / 85%);
+  background: rgb(22 119 255 / 55%);
+}
+
+.timeline-transition-joint-selected {
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 45%);
+}
+
+/* Xem trước chuyển cảnh: lớp của bộ phát chính, clip kia và lớp màu khi mờ qua đen/trắng. */
+.preview-main-layer,
+.transition-companion,
+.transition-dip {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.preview-main-layer {
+  pointer-events: auto;
 }

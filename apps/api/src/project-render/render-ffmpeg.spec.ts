@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { atempoFilters, buildRenderArguments } from './render-ffmpeg';
-import type { RenderAudioSettings, RenderPlan } from './render-plan';
+import type { RenderAudioSettings, RenderMediaLayer, RenderPlan } from './render-plan';
 
 const fullVolume: RenderAudioSettings = { volume: 1, fadeIn: 0, fadeOut: 0 };
 
@@ -313,5 +313,112 @@ describe('tốc độ clip trong MP4', () => {
     expect(atempoFilters(10)).toEqual(['atempo=2', 'atempo=2', 'atempo=2', 'atempo=1.25']);
     expect(product(atempoFilters(0.1))).toBeCloseTo(0.1);
     expect(product(atempoFilters(7.3))).toBeCloseTo(7.3);
+  });
+});
+
+describe('chuyển cảnh trong MP4', () => {
+  const layer = (assetId: string, start: number, changes: Partial<RenderMediaLayer>) => ({
+    type: 'media' as const,
+    assetId,
+    kind: 'video' as const,
+    start,
+    duration: 3,
+    sourceStart: 5,
+    speed: 1,
+    transform: { scale: 1, x: 0, y: 0 },
+    audio: { volume: 1, fadeIn: 0, fadeOut: 0 },
+    ...changes,
+  });
+  const transitionPlan: RenderPlan = {
+    canvas: { width: 1280, height: 720 },
+    background: '#204060',
+    fps: 30,
+    durationSeconds: 12,
+    assetIds: ['a', 'b', 'c', 'd'],
+    tracks: [
+      {
+        muted: false,
+        layers: [
+          layer('a', 0, {
+            transitionOut: { type: 'wipe', duration: 1 },
+            extension: { before: 0, after: 0.5, padBefore: 0, padAfter: 0 },
+          }),
+          layer('b', 3, {
+            sourceStart: 0.2,
+            transitionOut: { type: 'fade-white', duration: 1 },
+            extension: { before: 0.5, after: 0, padBefore: 0.3, padAfter: 0 },
+          }),
+          layer('c', 6, {}),
+          layer('d', 9, {}),
+        ],
+      },
+    ],
+  };
+  const transitionArgs = buildRenderArguments(
+    transitionPlan,
+    {
+      mediaFiles: new Map([
+        ['a', 'a.mp4'],
+        ['b', 'b.mp4'],
+        ['c', 'c.mp4'],
+        ['d', 'd.mp4'],
+      ]),
+      audioAssetIds: new Set(['a', 'b']),
+      subtitleFiles: new Map(),
+      outputFile: 'out.mp4',
+    },
+    2,
+  );
+  const transitionFilters =
+    transitionArgs[transitionArgs.indexOf('-filter_complex') + 1]?.split(';') ?? [];
+
+  it('đọc thêm nguồn cho phần chạy chuyển cảnh; thiếu nguồn thì đứng khung bằng tpad', () => {
+    expect(transitionArgs.join(' ')).toContain('-ss 5 -t 3.5 -i a.mp4');
+    expect(transitionArgs.join(' ')).toContain('-ss 0 -t 3.2 -i b.mp4');
+    expect(
+      transitionFilters.some((filter) =>
+        filter.includes('tpad=start_duration=0.3:start_mode=clone'),
+      ),
+    ).toBe(true);
+  });
+
+  it('mỗi cảnh dựng trên khung đặc màu nền rồi nối bằng xfade hoặc concat kèm fade màu', () => {
+    expect(transitionFilters).toContain('color=c=0x204060:s=1280x720:r=30:d=3.5[gbase0]');
+    expect(transitionFilters).toContain(
+      '[gclip0][gclip1]xfade=transition=wiperight:duration=1:offset=2.5[gjoin1]',
+    );
+    expect(
+      transitionFilters.some(
+        (filter) =>
+          filter.startsWith('[gbase1][glayer1]') &&
+          filter.includes('fade=t=out:st=3:d=0.5:color=white'),
+      ),
+    ).toBe(true);
+    expect(
+      transitionFilters.some(
+        (filter) =>
+          filter.startsWith('[gbase2][glayer2]') &&
+          filter.includes('fade=t=in:st=0:d=0.5:color=white'),
+      ),
+    ).toBe(true);
+    expect(transitionFilters).toContain('[gjoin1][gclip2]concat=n=2:v=1:a=0,settb=1/30[gjoin2]');
+  });
+
+  it('nhóm chuyển cảnh phủ lên khung đúng vị trí; clip không có chuyển cảnh dựng như cũ', () => {
+    expect(transitionFilters).toContain(
+      "[base][group3]overlay=x=0:y=0:eof_action=pass:enable='gte(t,0)*lt(t,9)'[video3]",
+    );
+    expect(
+      transitionFilters.some((filter) => filter.startsWith('[3:v]') && filter.endsWith('[layer4]')),
+    ).toBe(true);
+  });
+
+  it('tiếng chỉ lấy đúng đoạn của clip dù input đọc thêm nguồn', () => {
+    expect(transitionFilters).toContain(
+      '[0:a]atrim=start=0:duration=3,asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo,adelay=delays=0:all=1[audio0]',
+    );
+    expect(transitionFilters).toContain(
+      '[1:a]atrim=start=0.2:duration=3,asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo,adelay=delays=3000:all=1[audio1]',
+    );
   });
 });

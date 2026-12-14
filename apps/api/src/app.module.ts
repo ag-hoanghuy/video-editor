@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { AssetsModule } from './assets/assets.module';
 import { CapcutExportModule } from './capcut-export/capcut-export.module';
 import { DatabaseModule } from './database/database.module';
+import { FontsModule } from './fonts/fonts.module';
 import { HealthModule } from './health/health.module';
 import { PremiereExportModule } from './premiere-export/premiere-export.module';
 import { ProjectRenderModule } from './project-render/project-render.module';
@@ -18,6 +19,7 @@ import { RendersModule } from './renders/renders.module';
     }),
     DatabaseModule,
     HealthModule,
+    FontsModule,
     AssetsModule,
     ProjectsModule,
     RendersModule,

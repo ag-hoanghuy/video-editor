@@ -1,3 +1,5 @@
+import type { ProjectClipTransition, ProjectTextStyle } from '@ag-go-video-editor/shared';
+
 export type TimelineClipKind = 'video' | 'image' | 'text' | 'audio';
 
 // Quy ước giống CapCut: x, y chuẩn hóa -1..1 quanh tâm khung (y dương là lên trên), scale 1 = vừa khung.
@@ -13,12 +15,8 @@ export interface TimelineClipTransform {
   opacity?: number;
 }
 
-export interface TimelineTextStyle {
-  content: string;
-  size: number;
-  color: string;
-  bold: boolean;
-}
+// Kiểu chữ trên timeline trùng kiểu lưu trong dự án (font, định dạng, viền, nền, bóng).
+export type TimelineTextStyle = ProjectTextStyle;
 
 // Dải nguồn dùng chung cho clip trên track và cho đoạn phát đã làm phẳng.
 export interface TimelineSourceRange {
@@ -42,7 +40,11 @@ export interface TimelineClip extends TimelineSourceRange {
   volume?: number;
   fadeIn?: number;
   fadeOut?: number;
+  // Chuyển cảnh sang clip liền sau; chỉ có trên track chính.
+  transition?: TimelineClipTransition;
 }
+
+export type TimelineClipTransition = ProjectClipTransition;
 
 export const identityClipTransform: TimelineClipTransform = { scale: 1, x: 0, y: 0 };
 
