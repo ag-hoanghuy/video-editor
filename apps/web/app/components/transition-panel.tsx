@@ -1,5 +1,5 @@
 import { minimumTransitionDuration, type ProjectTransitionType } from '@ag-go-video-editor/shared';
-import { Button, InputNumber, Slider } from 'antd';
+import { Button, Slider } from 'antd';
 import {
   Blend,
   CopyCheck,
@@ -15,6 +15,7 @@ import { useRef } from 'react';
 import type { TimelineClipTransition } from '../lib/timeline';
 import { getTransitionLabel, transitionOptions } from '../lib/timeline-transitions';
 import type { TimelineTransitionJoint } from '../lib/timeline-tracks';
+import { CommitNumberInput } from './commit-number-input';
 
 const transitionIcons: Record<ProjectTransitionType, LucideIcon> = {
   dissolve: Blend,
@@ -140,8 +141,7 @@ export function TransitionProperties({
                   }
                 />
               </div>
-              <InputNumber
-                className="properties-number properties-number-compact"
+              <CommitNumberInput
                 min={minimumTransitionDuration}
                 max={maximum}
                 step={0.1}
@@ -149,11 +149,7 @@ export function TransitionProperties({
                 suffix="giây"
                 value={transition.duration}
                 aria-label="Số giây chuyển cảnh"
-                onChange={(value) => {
-                  if (value !== null) {
-                    onChange({ ...transition, duration: value }, false);
-                  }
-                }}
+                onCommit={(value) => onChange({ ...transition, duration: value }, false)}
               />
             </div>
           </div>

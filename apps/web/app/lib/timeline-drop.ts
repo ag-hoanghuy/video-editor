@@ -82,6 +82,59 @@ function findLane(
   return nearest;
 }
 
+// Track chính không cắt clip đang có: mốc nằm ở nửa đầu clip thì chèn trước, nửa sau thì chèn sau.
+export function getMainTrackInsertion(
+  track: TimelineTrack,
+  pointerTime: number,
+  ignoredClipId: string | null = null,
+): { index: number; time: number } {
+  let index = 0;
+  let time = 0;
+
+  for (const clip of track.clips.filter((item) => item.id !== ignoredClipId)) {
+    const duration = getTimelineClipDuration(clip);
+
+    if (time + duration / 2 > pointerTime) {
+      break;
+    }
+
+    index += 1;
+    time += duration;
+  }
+
+  return { index, time };
+}
+
+// Bấm media trong thư viện: hình vào track chính, nhạc vào track âm thanh còn chỗ tại playhead.
+export function getMediaInsertion(
+  tracks: readonly TimelineTrack[],
+  playheadTime: number,
+  subject: { duration: number; isAudio: boolean },
+): { target: TimelineDropTarget; time: number } | null {
+  if (subject.isAudio) {
+    const freeTrack = tracks.find(
+      (track) =>
+        isAudioTimelineTrack(track) && canPlaceTimelineClip(track, playheadTime, subject.duration),
+    );
+
+    return {
+      target: freeTrack
+        ? { kind: 'track', trackId: freeTrack.id, start: playheadTime }
+        : { kind: 'new-audio-track', start: playheadTime },
+      time: playheadTime,
+    };
+  }
+
+  const mainTrack = tracks[0];
+
+  if (!mainTrack) {
+    return null;
+  }
+
+  const { index, time } = getMainTrackInsertion(mainTrack, playheadTime);
+  return { target: { kind: 'main', index }, time };
+}
+
 export function resolveTimelineDrop(
   options: ResolveTimelineDropOptions,
 ): TimelineDropPreview | null {
@@ -117,21 +170,7 @@ export function resolveTimelineDrop(
 
   if (trackIndex === 0) {
     // Track chính chèn theo thứ tự: tính trên các clip còn lại sau khi nhấc clip đang kéo ra.
-    let index = 0;
-    let time = 0;
-
-    for (const clip of track.clips.filter((item) => item.id !== subject.clipId)) {
-      const duration = getTimelineClipDuration(clip);
-
-      if (time + duration / 2 > options.pointerTime) {
-        break;
-      }
-
-      index += 1;
-      time += duration;
-    }
-
-    return { kind: 'main', index, time };
+    return { kind: 'main', ...getMainTrackInsertion(track, options.pointerTime, subject.clipId) };
   }
 
   const placedStart = Math.max(0, start);

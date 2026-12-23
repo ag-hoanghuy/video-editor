@@ -6,8 +6,8 @@ import {
 import { useEffect, useState } from 'react';
 import { getApiUrl } from './api-client';
 
-// Font mặc định giữ như trước: chữ theo font giao diện của máy.
-export const defaultTextFontStack = 'Inter, "Segoe UI", Arial, sans-serif';
+// Cùng font với MP4: máy chủ vẽ bằng Arial, hoặc Liberation Sans (cùng độ rộng chữ) trên Linux.
+export const defaultTextFontStack = 'Arial, "Liberation Sans", sans-serif';
 
 const loading = new Map<string, Promise<void>>();
 

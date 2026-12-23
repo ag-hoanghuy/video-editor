@@ -191,6 +191,60 @@ describe('cắt mép', () => {
     ]);
   });
 
+  it('ảnh và chữ nới mép trái ra trước điểm đầu, mép phải đứng yên', () => {
+    for (const kind of ['image', 'text'] as const) {
+      const tracks: TimelineTrack[] = [
+        ...createTimelineTracks(),
+        { id: 'overlay', clips: [clip('x', 15, 0, 5, kind)], muted: false },
+      ];
+      const extended = trimTimelineTrackClip(tracks, 'x', 'start', -15, 3600);
+      const limited = trimTimelineTrackClip(tracks, 'x', 'start', -30, 3600);
+
+      expect(extended[1]?.clips[0]).toMatchObject({ start: 0, trimStart: 0, trimEnd: 20 });
+      expect(limited[1]?.clips[0]).toMatchObject({ start: 0, trimStart: 0, trimEnd: 20 });
+    }
+  });
+
+  it('nới mép trái chữ dừng ở clip phía trước; video dừng ở đầu tệp gốc', () => {
+    const tracks: TimelineTrack[] = [
+      ...createTimelineTracks(),
+      {
+        id: 'overlay',
+        clips: [clip('p', 2, 0, 4, 'text'), clip('x', 10, 0, 5, 'text'), clip('v', 30, 3, 8)],
+        muted: false,
+      },
+    ];
+
+    expect(trimTimelineTrackClip(tracks, 'x', 'start', -9, 3600)[1]?.clips[1]).toMatchObject({
+      start: 6,
+      trimStart: 0,
+      trimEnd: 9,
+    });
+    expect(trimTimelineTrackClip(tracks, 'v', 'start', -9, 60)[1]?.clips[2]).toMatchObject({
+      start: 27,
+      trimStart: 0,
+      trimEnd: 8,
+    });
+  });
+
+  it('track chính: nới mép trái clip đầu thì đứng ở 0 và đẩy clip sau ra', () => {
+    const tracks: TimelineTrack[] = [
+      {
+        id: mainTimelineTrackId,
+        clips: [clip('i', 0, 0, 5, 'image'), clip('b', 5, 0, 5)],
+        muted: false,
+      },
+    ];
+    const extended = trimTimelineTrackClip(tracks, 'i', 'start', -3, 3600);
+
+    expect(extended[0]?.clips[0]).toMatchObject({ start: 0, trimStart: 0, trimEnd: 8 });
+    expect(starts(extended[0])).toEqual([
+      ['i', 0],
+      ['b', 8],
+    ]);
+    expect(starts(finishTimelineTrim(extended)[0])).toEqual(starts(extended[0]));
+  });
+
   it('mép phải kéo trên track chính không lấy clip sau làm mốc hút vì chúng dồn theo', () => {
     expect(getTimelineTrimSnapTargets(sampleTracks(), 'a', 'end', 7)).not.toContain(12);
     expect(getTimelineTrimSnapTargets(sampleTracks(), 'c', 'start', 7)).toEqual(
@@ -279,13 +333,13 @@ describe('đoạn phát của track chính', () => {
 });
 
 describe('clip chữ và thuộc tính', () => {
-  it('chữ mặc định dài 5 giây, trắng, đậm, đặt tại playhead', () => {
+  it('chữ mặc định dài 3 giây, trắng, đậm, đặt tại playhead', () => {
     expect(createTextClip(7)).toMatchObject({
       kind: 'text',
       mediaId: '',
       start: 7,
       trimStart: 0,
-      trimEnd: 5,
+      trimEnd: 3,
       text: { content: 'Nhập chữ', size: 10, color: '#FFFFFF', bold: true },
     });
   });

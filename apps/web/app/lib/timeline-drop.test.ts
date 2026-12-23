@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineClip } from './timeline';
-import { resolveTimelineDrop, snapTimelineClipStart, toTimelineDropTarget } from './timeline-drop';
+import {
+  getMediaInsertion,
+  resolveTimelineDrop,
+  snapTimelineClipStart,
+  toTimelineDropTarget,
+} from './timeline-drop';
 import { mainTimelineTrackId, type TimelineTrack } from './timeline-tracks';
 
 function clip(id: string, start: number, duration: number): TimelineClip {
@@ -53,6 +58,17 @@ describe('resolveTimelineDrop', () => {
         subject: { clipId: 'a', duration: 10, grabOffset: 5, isAudio: false },
       }),
     ).toEqual({ kind: 'main', index: 1, time: 6 });
+  });
+
+  it('kéo sang track khác thì clip theo đúng con trỏ, không hút về thời điểm cũ', () => {
+    expect(
+      resolveTimelineDrop({
+        ...base,
+        pointerTime: 5.3,
+        pointerY: 20,
+        subject: { clipId: 'c', duration: 3, grabOffset: 1, isAudio: false },
+      }),
+    ).toMatchObject({ kind: 'new-track', start: 4.3 });
   });
 
   it('thả trên track phủ đặt theo mép trái và báo khi phải tạo track mới', () => {
@@ -118,6 +134,42 @@ describe('snapTimelineClipStart', () => {
     expect(snapTimelineClipStart(9.8, 2, [10], 0.5)).toBe(10);
     expect(snapTimelineClipStart(7.7, 2, [10], 0.5)).toBe(8);
     expect(snapTimelineClipStart(5, 2, [10], 0.5)).toBe(5);
+  });
+});
+
+describe('getMediaInsertion', () => {
+  const video = { duration: 5, isAudio: false };
+  const music = { duration: 4, isAudio: true };
+
+  it('hình chèn trước hoặc sau clip tại playhead tùy nửa đầu hay nửa sau', () => {
+    expect(getMediaInsertion(tracks, 4, video)).toEqual({
+      target: { kind: 'main', index: 0 },
+      time: 0,
+    });
+    expect(getMediaInsertion(tracks, 6, video)).toEqual({
+      target: { kind: 'main', index: 1 },
+      time: 10,
+    });
+    expect(getMediaInsertion(tracks, 16, video)).toEqual({
+      target: { kind: 'main', index: 2 },
+      time: 16,
+    });
+  });
+
+  it('nhạc đặt tại playhead, dùng track còn chỗ rồi mới tạo track mới', () => {
+    const withMusic: TimelineTrack[] = [
+      ...tracks,
+      { id: 'music', kind: 'audio', clips: [clip('m', 0, 8)], muted: false },
+    ];
+
+    expect(getMediaInsertion(withMusic, 9, music)).toEqual({
+      target: { kind: 'track', trackId: 'music', start: 9 },
+      time: 9,
+    });
+    expect(getMediaInsertion(withMusic, 2, music)).toEqual({
+      target: { kind: 'new-audio-track', start: 2 },
+      time: 2,
+    });
   });
 });
 

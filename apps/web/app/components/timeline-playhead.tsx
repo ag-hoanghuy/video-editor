@@ -122,7 +122,8 @@ export function TimelinePlayhead({
         aria-label={`Đầu phát tại ${formatTimelineTime(currentTime)}`}
         {...dragHandlers}
       />
-      <span className="timeline-playhead-line" aria-hidden="true" {...dragHandlers} />
+      <span className="timeline-playhead-line" aria-hidden="true" />
+      <span className="timeline-playhead-hit-area" aria-hidden="true" {...dragHandlers} />
     </div>
   );
 }

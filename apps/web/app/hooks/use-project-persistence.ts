@@ -99,7 +99,7 @@ export function useProjectPersistence({
   mediaItems,
   onProjectLoaded,
 }: UseProjectPersistenceOptions) {
-  const [project, setProject] = useState<{ id: string; version: number } | null>(null);
+  const [projectId, setProjectId] = useState<string | null>(null);
   const [projectName, setProjectName] = useState(fallbackProjectName);
   const [savedKey, setSavedKey] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
@@ -107,19 +107,33 @@ export function useProjectPersistence({
   const [message, setMessage] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const isLeavingRef = useRef(false);
+  const projectRef = useRef<{ id: string; version: number } | null>(null);
+  const savedKeyRef = useRef<string | null>(null);
+  const activeSaveRef = useRef<Promise<boolean> | null>(null);
   const projectTimeline = useMemo(
     () => toProjectTimeline(tracks, mediaItems, canvas, background),
     [background, canvas, tracks, mediaItems],
   );
   const currentKey = projectTimeline ? getProjectSaveKey(projectName, projectTimeline) : null;
   const isDirty = savedKey !== null && currentKey !== savedKey;
+  const latestRef = useRef({ name: projectName, timeline: projectTimeline, key: currentKey });
+
+  useEffect(() => {
+    latestRef.current = { name: projectName, timeline: projectTimeline, key: currentKey };
+  }, [currentKey, projectName, projectTimeline]);
+
+  const markSaved = (saved: ProjectResponse, key: string) => {
+    projectRef.current = { id: saved.id, version: saved.version };
+    savedKeyRef.current = key;
+    setSavedKey(key);
+    setSavedAt(new Date(saved.updatedAt));
+  };
 
   const applyLoadedProject = useEffectEvent((loaded: ProjectResponse) => {
     rememberProject(loaded.id);
-    setProject({ id: loaded.id, version: loaded.version });
+    setProjectId(loaded.id);
     setProjectName(loaded.name);
-    setSavedKey(getProjectSaveKey(loaded.name, loaded.timeline));
-    setSavedAt(new Date(loaded.updatedAt));
+    markSaved(loaded, getProjectSaveKey(loaded.name, loaded.timeline));
     setPhase('idle');
     const opened = fromProjectTimeline(loaded.timeline);
     onProjectLoaded(opened.tracks, opened.canvas, opened.background, loaded.id);
@@ -148,27 +162,22 @@ export function useProjectPersistence({
     return () => controller.abort();
   }, []);
 
-  const saveNow = async (): Promise<boolean> => {
-    if (!project || !projectTimeline || currentKey === null) {
+  const saveLatest = async (): Promise<boolean> => {
+    const project = projectRef.current;
+    const { name, timeline, key } = latestRef.current;
+
+    if (!project || !timeline || key === null) {
       return false;
     }
 
-    if (currentKey === savedKey) {
+    if (key === savedKeyRef.current) {
       return true;
     }
 
     setPhase('saving');
 
     try {
-      const saved = await saveProject(project.id, {
-        version: project.version,
-        name: projectName,
-        timeline: projectTimeline,
-      });
-
-      setProject({ id: saved.id, version: saved.version });
-      setSavedKey(currentKey);
-      setSavedAt(new Date(saved.updatedAt));
+      markSaved(await saveProject(project.id, { version: project.version, name, timeline }), key);
       setMessage(null);
       setPhase('idle');
       return true;
@@ -177,6 +186,21 @@ export function useProjectPersistence({
       setPhase(error instanceof ProjectConflictError ? 'conflict' : 'error');
       return false;
     }
+  };
+
+  // Hai lượt lưu chạy chồng sẽ gửi cùng số phiên bản và bị máy chủ báo xung đột, nên lượt sau chờ lượt trước.
+  const saveNow = (): Promise<boolean> => {
+    const previousSave = activeSaveRef.current;
+    const save = previousSave
+      ? previousSave.then((isSaved) => isSaved && saveLatest())
+      : saveLatest();
+    activeSaveRef.current = save;
+
+    return save.finally(() => {
+      if (activeSaveRef.current === save) {
+        activeSaveRef.current = null;
+      }
+    });
   };
 
   const runAutosave = useEffectEvent(() => {
@@ -216,13 +240,15 @@ export function useProjectPersistence({
     return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
   }, [isDirty, phase]);
 
-  const leaveTo = async (projectId: string) => {
-    if (isDirty && !(await saveNow())) {
+  const hasUnsavedChanges = isDirty || phase === 'saving';
+
+  const leaveTo = async (nextProjectId: string) => {
+    if (hasUnsavedChanges && !(await saveNow())) {
       return;
     }
 
     isLeavingRef.current = true;
-    window.location.assign(getProjectUrl(projectId));
+    window.location.assign(getProjectUrl(nextProjectId));
   };
 
   const saveState: ProjectSaveState =
@@ -241,7 +267,7 @@ export function useProjectPersistence({
                 : { kind: 'saved', savedAt };
 
   return {
-    projectId: project?.id ?? null,
+    projectId,
     projectName,
     projects,
     saveState,
@@ -263,13 +289,13 @@ export function useProjectPersistence({
         .then(setProjects)
         .catch(() => setProjects([]));
     },
-    openProject: (projectId: string) => {
-      if (projectId !== project?.id) {
-        void leaveTo(projectId);
+    openProject: (nextProjectId: string) => {
+      if (nextProjectId !== projectId) {
+        void leaveTo(nextProjectId);
       }
     },
     createNewProject: async () => {
-      if (isDirty && !(await saveNow())) {
+      if (hasUnsavedChanges && !(await saveNow())) {
         return;
       }
 

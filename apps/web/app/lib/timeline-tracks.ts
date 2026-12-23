@@ -65,8 +65,9 @@ export interface TimelinePlaybackSegment {
 }
 
 export const mainTimelineTrackId = 'main';
-// CapCut mặc định ảnh dài 5 giây; ảnh không có thời gian nguồn nên kéo dài tối đa 1 giờ.
+// CapCut mặc định ảnh dài 5 giây, chữ dài 3 giây; ảnh không có thời gian nguồn nên kéo dài tối đa 1 giờ.
 export const defaultImageClipDuration = 5;
+export const defaultTextClipDuration = 3;
 export const maximumImageClipDuration = 3600;
 
 const overlapEpsilon = 0.000001;
@@ -110,7 +111,7 @@ export function createTextClip(start: number): TimelineClip {
     kind: 'text',
     start: Math.max(0, start),
     trimStart: 0,
-    trimEnd: defaultImageClipDuration,
+    trimEnd: defaultTextClipDuration,
     text: { ...defaultTextStyle },
   };
 }
@@ -427,7 +428,31 @@ function replaceTimelineClip(
   );
 }
 
-// Kéo mép trái trên track chính chưa dồn clip ngay (mép phải đứng yên như CapCut); dồn khi thả chuột.
+/*
+ * Ảnh và chữ không có thời gian nguồn nên kéo mép trái ra trước điểm đầu được: dời cả đoạn nguồn để
+ * trimStart không âm.
+ */
+function extendClipSourceBefore(
+  clip: TimelineClip,
+  requestedSourceTime: number,
+  maximumSourceTime: number,
+): TimelineClip {
+  if ((clip.kind !== 'image' && clip.kind !== 'text') || requestedSourceTime >= 0) {
+    return clip;
+  }
+
+  const extension = Math.min(-requestedSourceTime, Math.max(0, maximumSourceTime - clip.trimEnd));
+  return {
+    ...clip,
+    trimStart: clip.trimStart + extension,
+    trimEnd: clip.trimEnd + extension,
+  };
+}
+
+/*
+ * Kéo mép trái trên track chính chưa dồn clip ngay (mép phải đứng yên như CapCut); dồn khi thả chuột.
+ * tracks là timeline lúc bắt đầu kéo, requestedSourceTime tính theo clip lúc đó.
+ */
 export function trimTimelineTrackClip(
   tracks: readonly TimelineTrack[],
   clipId: string,
@@ -445,11 +470,11 @@ export function trimTimelineTrackClip(
   const isMainTrack = trackIndex === 0;
   let requested = requestedSourceTime;
 
-  if (edge === 'start') {
-    const previousClip = isMainTrack ? undefined : track.clips[clipIndex - 1];
+  if (edge === 'start' && !isMainTrack) {
+    const previousClip = track.clips[clipIndex - 1];
     const earliestStart = previousClip ? getTimelineClipEnd(previousClip) : 0;
     requested = Math.max(requested, getClipSourceTimeAtOffset(clip, earliestStart - clip.start));
-  } else if (!isMainTrack) {
+  } else if (edge === 'end' && !isMainTrack) {
     const nextClip = track.clips[clipIndex + 1];
 
     if (nextClip) {
@@ -457,24 +482,46 @@ export function trimTimelineTrackClip(
     }
   }
 
-  const trimmedClip = trimTimelineClip(clip, edge, requested, mediaDuration);
+  const sourceClip =
+    edge === 'start' ? extendClipSourceBefore(clip, requested, mediaDuration) : clip;
+  const trimmedClip = trimTimelineClip(
+    sourceClip,
+    edge,
+    requested + (sourceClip.trimStart - clip.trimStart),
+    mediaDuration,
+  );
 
   if (trimmedClip === clip) {
     return [...tracks];
   }
 
-  const movedClip =
-    edge === 'start'
-      ? {
-          ...trimmedClip,
-          start: clip.start + getClipOffsetAtSourceTime(clip, trimmedClip.trimStart),
-        }
-      : trimmedClip;
-  const nextTracks = replaceTimelineClip(tracks, location, [movedClip]);
+  if (edge === 'end') {
+    const nextTracks = replaceTimelineClip(tracks, location, [trimmedClip]);
 
-  return isMainTrack && edge === 'end'
+    return isMainTrack
+      ? nextTracks.map((item, index) =>
+          index === 0 ? { ...item, clips: packMainTrackClips(item.clips) } : item,
+        )
+      : nextTracks;
+  }
+
+  const start = clip.start + getClipOffsetAtSourceTime(sourceClip, trimmedClip.trimStart);
+  // Track chính nới quá mốc 0 thì mép trái đứng ở 0, các clip phía sau lùi ra nhường chỗ.
+  const overflow = Math.max(0, -start);
+  const nextTracks = replaceTimelineClip(tracks, location, [
+    { ...trimmedClip, start: start + overflow },
+  ]);
+
+  return overflow > 0
     ? nextTracks.map((item, index) =>
-        index === 0 ? { ...item, clips: packMainTrackClips(item.clips) } : item,
+        index === 0
+          ? {
+              ...item,
+              clips: item.clips.map((other, otherIndex) =>
+                otherIndex > clipIndex ? { ...other, start: other.start + overflow } : other,
+              ),
+            }
+          : item,
       )
     : nextTracks;
 }

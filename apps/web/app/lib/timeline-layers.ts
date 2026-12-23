@@ -95,6 +95,28 @@ export function getOverlayLayersAt(
   return layers.filter((layer) => !hiddenVideos.has(layer.clip.id));
 }
 
+// Clip chữ trên cùng nằm dưới con trỏ; tọa độ tính theo khung xem trước.
+export function findTextClipAt(
+  tracks: readonly TimelineTrack[],
+  time: number,
+  point: { x: number; y: number },
+  frame: { width: number; height: number },
+): TimelineClip | null {
+  const layer = getOverlayLayersAt(tracks, time).findLast(({ clip }) => {
+    if (clip.kind !== 'text' || !clip.text) {
+      return false;
+    }
+
+    const box = measureTextLayerBox(clip.text, getClipTransform(clip), frame);
+    return (
+      Math.abs(point.x - box.centerX) <= box.width / 2 &&
+      Math.abs(point.y - box.centerY) <= box.height / 2
+    );
+  });
+
+  return layer?.clip ?? null;
+}
+
 // Video phủ đang hiện hoặc sắp hiện (nạp trước) cần thẻ video được đồng bộ theo timeline.
 export function getOverlayVideoSpans(
   tracks: readonly TimelineTrack[],

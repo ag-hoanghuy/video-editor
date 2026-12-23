@@ -387,20 +387,19 @@ export function EditorTimeline({
   }, [scrollRoot]);
 
   const handleTimelineClick = (event: MouseEvent<HTMLDivElement>) => {
-    const isRulerClick =
-      event.target instanceof Element && event.target.closest('.timeline-ruler') !== null;
+    // Như CapCut: bấm vào clip chỉ chọn clip, playhead đứng yên; bấm chỗ trống mới dời playhead.
+    if (
+      event.target instanceof Element &&
+      event.target.closest('.timeline-ruler, .timeline-clip') !== null
+    ) {
+      return;
+    }
 
-    if (timelineDuration > 0 && !isRulerClick) {
+    if (timelineDuration > 0) {
       onSeek(getTimeAtClientX(event.clientX));
     }
 
-    if (
-      !isRulerClick &&
-      event.target instanceof Element &&
-      !event.target.closest('.timeline-clip')
-    ) {
-      onClearSelection();
-    }
+    onClearSelection();
   };
 
   const getTrimSnapTargets = (clipId: string, edge: TimelineTrimEdge) =>

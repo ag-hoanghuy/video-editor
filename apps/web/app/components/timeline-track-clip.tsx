@@ -8,6 +8,7 @@ import type { FilmstripFrameManager } from '../lib/filmstrip-frame-manager';
 import { formatMediaDuration, type LocalMediaItem } from '../lib/local-media';
 import {
   getTimelineClipDuration,
+  getTimelineClipGrabInset,
   getTimelineClipSpeed,
   getTimelineClipWidth,
   type TimelineClip,
@@ -60,7 +61,12 @@ export function TimelineTrackClip({
   const speed = getTimelineClipSpeed(clip);
   const name = media?.name ?? clip.text?.content ?? '';
   // Clip giữ nguyên chỗ (mờ đi) khi kéo; vị trí thả mới được vẽ bằng khung xem trước trên track đích.
-  const style: CSSProperties = { left: clip.start * pixelsPerSecond, width: clipWidth };
+  const grabInset = getTimelineClipGrabInset(clipWidth);
+  const style = {
+    left: clip.start * pixelsPerSecond,
+    width: clipWidth,
+    '--clip-grab-inset': `${grabInset}px`,
+  } as CSSProperties;
   const trimHandleProps = {
     clip,
     clipStart: clip.start,
@@ -76,7 +82,7 @@ export function TimelineTrackClip({
   return (
     <div
       ref={setNodeRef}
-      className={`timeline-clip${media ? '' : ' timeline-clip-text'}${clip.kind === 'audio' ? ' timeline-clip-audio' : ''}${isSelected ? ' timeline-clip-selected-container' : ''}${isDragging ? ' timeline-clip-dragging' : ''}`}
+      className={`timeline-clip${media ? '' : ' timeline-clip-text'}${clip.kind === 'audio' ? ' timeline-clip-audio' : ''}${isSelected ? ' timeline-clip-selected-container' : ''}${isDragging ? ' timeline-clip-dragging' : ''}${grabInset > 0 ? ' timeline-clip-narrow' : ''}`}
       style={style}
       aria-label={`${name}, ${durationLabel}`}
       onClick={() => onSelect(clip)}
@@ -104,6 +110,7 @@ export function TimelineTrackClip({
           ) : null}
         </div>
       </div>
+      {grabInset > 0 ? <span className="timeline-clip-grab-area" aria-hidden="true" /> : null}
       <TimelineTrimHandle edge="start" {...trimHandleProps} />
       <TimelineTrimHandle edge="end" {...trimHandleProps} />
     </div>

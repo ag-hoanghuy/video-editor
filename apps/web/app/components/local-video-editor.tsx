@@ -21,7 +21,7 @@ import {
   Undo2,
   type LucideIcon,
 } from 'lucide-react';
-import type { ChangeEvent, CSSProperties, RefObject } from 'react';
+import type { ChangeEvent, CSSProperties, MouseEvent as ReactMouseEvent, RefObject } from 'react';
 import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react';
 import { CanvasRatioMenu } from './canvas-ratio-menu';
 import { EditorDragOverlay } from './editor-drag-overlay';
@@ -31,6 +31,7 @@ import { MediaLibrary } from './media-library';
 import { PanelResizer } from './panel-resizer';
 import { ProjectAssetPicker } from './project-asset-picker';
 import { PreviewSelection } from './preview-selection';
+import { PreviewTextEditor } from './preview-text-editor';
 import { ProjectMenu, ProjectSaveStatus } from './project-menu';
 import { PropertiesPanel, TextPanel, type ClipChanges } from './properties-panel';
 import { TimelineLayers } from './timeline-layers';
@@ -84,9 +85,11 @@ import {
   type TransitionCompanion,
   type TransitionPreviewState,
 } from '../lib/timeline-transitions';
+import { getMediaInsertion } from '../lib/timeline-drop';
 import { readTimelineZoom, writeTimelineZoom } from '../lib/timeline-zoom-storage';
 import {
   clampTimelineTime,
+  getTimelineClipDuration,
   getTimelinePositionAtTime,
   timelineComparisonEpsilon,
   type TimelineClip,
@@ -95,6 +98,7 @@ import {
   type TimelineTrimEdge,
 } from '../lib/timeline';
 import {
+  findTextClipAt,
   getClipTransform,
   getLayerOpacity,
   getLayerTransformStyle,
@@ -249,6 +253,7 @@ interface PreviewWorkspaceProps {
   firstPlayerRef: RefObject<HTMLVideoElement | null>;
   isPlaying: boolean;
   isTimelineGap: boolean;
+  isTimelineMode: boolean;
   mainTransform: TimelineClipTransform | null;
   media: LocalMediaItem | null;
   mediaItems: LocalMediaItem[];
@@ -267,8 +272,22 @@ interface PreviewWorkspaceProps {
   onTransformEnd: () => void;
   onTransformCancel: () => void;
   onClearSelection: () => void;
+  editingTextClipId: string | null;
+  onSelectClip: (clip: TimelineClip) => void;
+  onTextEditStart: (clip: TimelineClip) => void;
+  onTextEditChange: (content: string) => void;
+  onTextEditFinish: (content: string) => void;
 }
 
+interface TextPress {
+  clip: TimelineClip;
+  timeStamp: number;
+  clientX: number;
+  clientY: number;
+}
+
+const doublePressMs = 600;
+const doublePressPixels = 6;
 // Chừa lề quanh khung để tay nắm của khung chọn không bị cắt ở mép vùng xem trước.
 const previewFrameMargin = 12;
 
@@ -391,8 +410,10 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         timelineHistory: setTimelineHistorySelection(state.timelineHistory, null),
       };
     case 'trim-timeline-clip': {
-      const present = state.timelineHistory.present;
-      const location = findTimelineClip(present.tracks, action.clipId);
+      // Luôn tính từ lúc bắt đầu kéo: nới mép trái ảnh/chữ dời đoạn nguồn nên không cộng dồn được.
+      const { tracks } =
+        state.timelineHistory.trimTransactionStart ?? state.timelineHistory.present;
+      const location = findTimelineClip(tracks, action.clipId);
 
       if (!location) {
         return state;
@@ -402,7 +423,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         ...state,
         timelineHistory: updateTimelineTrimTransaction(state.timelineHistory, {
           tracks: trimTimelineTrackClip(
-            present.tracks,
+            tracks,
             action.clipId,
             action.edge,
             action.requestedSourceTime,
@@ -621,6 +642,11 @@ function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   );
 }
 
+// Đang mở hộp thoại thì phím tắt không được sửa timeline nằm phía sau.
+function isModalOpen(): boolean {
+  return document.querySelector('[role="dialog"][aria-modal="true"]') !== null;
+}
+
 type LeftPanel = 'media' | 'audio' | 'text' | 'transition';
 
 interface ToolRailItem {
@@ -672,6 +698,7 @@ function PreviewWorkspace({
   firstPlayerRef,
   isPlaying,
   isTimelineGap,
+  isTimelineMode,
   mainTransform,
   media,
   mediaItems,
@@ -690,12 +717,18 @@ function PreviewWorkspace({
   onTransformEnd,
   onTransformCancel,
   onClearSelection,
+  editingTextClipId,
+  onSelectClip,
+  onTextEditStart,
+  onTextEditChange,
+  onTextEditFinish,
 }: PreviewWorkspaceProps) {
   const [stageElement, setStageElement] = useState<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const lastTextPressRef = useRef<TextPress | null>(null);
   const stageSize = useElementSize(stageElement);
   // Đo lại khung chọn chữ khi font của chữ đang chọn nạp xong.
   useTextFonts([selection?.clip.text?.font]);
-  const isTimelineMode = target?.mode === 'timeline' || isTimelineGap;
   // Dòng thời gian xem trong khung đúng tỉ lệ dự án; thư viện thì dùng cả vùng xem trước.
   const frame = isTimelineMode
     ? fitCanvasInto(
@@ -724,6 +757,54 @@ function PreviewWorkspace({
               : null,
           )
       : null;
+  const editingText =
+    selection && selection.clip.id === editingTextClipId ? selection.clip.text : undefined;
+  const findTextAtPointer = (event: ReactMouseEvent<HTMLDivElement>): TimelineClip | null => {
+    const lastPress = lastTextPressRef.current;
+
+    // Cú bấm đầu mở bảng thuộc tính làm khung co lại, chữ dịch chỗ; cú thứ hai vẫn tính cho chữ đó.
+    if (
+      lastPress &&
+      event.timeStamp - lastPress.timeStamp <= doublePressMs &&
+      Math.hypot(event.clientX - lastPress.clientX, event.clientY - lastPress.clientY) <=
+        doublePressPixels
+    ) {
+      return lastPress.clip;
+    }
+
+    const rectangle = canvasRef.current?.getBoundingClientRect();
+    return rectangle
+      ? findTextClipAt(
+          tracks,
+          timelineTime,
+          { x: event.clientX - rectangle.left, y: event.clientY - rectangle.top },
+          frame,
+        )
+      : null;
+  };
+  const handleCanvasPointerDown = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const textClip = findTextAtPointer(event);
+
+    if (textClip) {
+      lastTextPressRef.current = {
+        clip: textClip,
+        timeStamp: event.timeStamp,
+        clientX: event.clientX,
+        clientY: event.clientY,
+      };
+      onSelectClip(textClip);
+    } else {
+      onClearSelection();
+    }
+  };
+  const handleStageDoubleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const textClip = findTextAtPointer(event);
+    lastTextPressRef.current = null;
+
+    if (textClip) {
+      onTextEditStart(textClip);
+    }
+  };
   const showLibraryControls = Boolean(media && !isPlaying && target?.mode === 'library');
   // Tệp âm thanh xem trong thư viện cũng phát bằng thẻ video (khung đen kèm nút điều khiển).
   const isVideoMedia = media?.kind === 'video' || media?.kind === 'audio';
@@ -772,16 +853,18 @@ function PreviewWorkspace({
           stageRef.current = element;
         }}
         className="preview-stage"
+        onDoubleClick={isTimelineMode ? handleStageDoubleClick : undefined}
       >
-        {/* Bấm vào chỗ trống trong khung (khung chọn tự chặn sự kiện) thì bỏ chọn clip như CapCut. */}
+        {/* Bấm vào chữ thì chọn, nháy đúp để gõ; bấm chỗ trống (khung chọn tự chặn sự kiện) thì bỏ chọn như CapCut. */}
         <div
+          ref={canvasRef}
           className={`preview-canvas${isTimelineMode ? ' preview-canvas-timeline' : ''}`}
           style={{
             width: frame.width,
             height: frame.height,
             ...(isTimelineMode ? { background } : {}),
           }}
-          onPointerDown={isTimelineMode ? onClearSelection : undefined}
+          onPointerDown={isTimelineMode ? handleCanvasPointerDown : undefined}
         >
           {/* Nội dung bị cắt theo khung; khung chọn nằm ngoài để tay nắm ở góc vẫn bấm được khi lớp phủ kín khung. */}
           <div className="preview-canvas-content">
@@ -848,10 +931,20 @@ function PreviewWorkspace({
                 timelineTime={timelineTime}
                 isPlaying={isPlaying}
                 frame={frame}
+                editingClipId={editingText ? editingTextClipId : null}
               />
             ) : null}
           </div>
-          {isTimelineMode && selectionBox && selectionTransform ? (
+          {isTimelineMode && editingText && selectionTransform ? (
+            <PreviewTextEditor
+              key={editingTextClipId}
+              text={editingText}
+              transform={selectionTransform}
+              frameHeight={frame.height}
+              onChange={onTextEditChange}
+              onFinish={onTextEditFinish}
+            />
+          ) : isTimelineMode && selectionBox && selectionTransform ? (
             <PreviewSelection
               box={selectionBox}
               frame={frame}
@@ -921,6 +1014,7 @@ export function LocalVideoEditor() {
   const [isProjectAssetPickerOpen, setIsProjectAssetPickerOpen] = useState(false);
   // Điểm nối đang chọn (id clip bên trái); không thuộc lịch sử hoàn tác như chọn clip.
   const [selectedJointClipId, setSelectedJointClipId] = useState<string | null>(null);
+  const [editingTextClipId, setEditingTextClipId] = useState<string | null>(null);
   const editorLayout = useEditorLayout();
   const { layout } = editorLayout;
   const transformStartRef = useRef<{ transform: TimelineClipTransform; textSize: number } | null>(
@@ -1423,10 +1517,16 @@ export function LocalVideoEditor() {
     setPreviewRequestVersion((version) => version + 1);
   };
 
-  const handleDropMedia = (mediaId: string, target: TimelineDropTarget) => {
+  const createReadyMediaClip = (mediaId: string): TimelineClip | null => {
     const media = editorState.mediaItems.find((item) => item.id === mediaId);
-    const clip =
-      media?.status === 'ready' ? createTimelineClip(media.id, media.kind, media.duration) : null;
+
+    return media?.status === 'ready'
+      ? createTimelineClip(media.id, media.kind, media.duration)
+      : null;
+  };
+
+  const handleDropMedia = (mediaId: string, target: TimelineDropTarget) => {
+    const clip = createReadyMediaClip(mediaId);
 
     if (!clip) {
       return;
@@ -1487,6 +1587,26 @@ export function LocalVideoEditor() {
     showTimelineEdit();
   };
 
+  // Cả lần gõ là một giao dịch nên hoàn tác một bước.
+  const handleTextEditStart = (clip: TimelineClip) => {
+    pauseTimelinePlayback();
+    setSelectedJointClipId(null);
+    dispatch({ type: 'begin-timeline-trim', clipId: clip.id });
+    setEditingTextClipId(clip.id);
+  };
+
+  const handleTextEditChange = (content: string) => {
+    if (selectedTimelineClip?.text) {
+      handleClipChange({ text: { ...selectedTimelineClip.text, content } }, true);
+    }
+  };
+
+  const handleTextEditFinish = (content: string) => {
+    // Để trống thì giữ nội dung cũ, tránh clip chữ vô hình trên khung.
+    dispatch({ type: content.trim() ? 'commit-timeline-trim' : 'cancel-timeline-trim' });
+    setEditingTextClipId(null);
+  };
+
   const handleAddText = () => {
     pauseTimelinePlayback();
     const clip = createTextClip(safeTimelineTime);
@@ -1498,6 +1618,7 @@ export function LocalVideoEditor() {
       newTrackId: crypto.randomUUID(),
     });
     showTimelineEdit();
+    handleTextEditStart(clip);
   };
 
   const handleClipChange = (changes: ClipChanges, transient: boolean) => {
@@ -1680,6 +1801,10 @@ export function LocalVideoEditor() {
       setCanvas(loadedCanvas);
       setBackground(loadedBackground);
       setCurrentTimelineTime(0);
+      // Dự án đã có clip thì hiện ngay bản dựng; dự án trống vẫn xem tệp trong thư viện.
+      setPreviewControlMode(
+        tracks.some((track) => track.clips.length > 0) ? 'timeline' : 'library',
+      );
       setTimelineZoomRequest((request) => ({
         version: request.version + 1,
         pixelsPerSecond: readTimelineZoom(projectId),
@@ -1721,8 +1846,31 @@ export function LocalVideoEditor() {
 
     pauseTimelinePlayback();
     setPlaybackError(null);
-    dispatch({ type: 'select-media', id });
-    setPreviewControlMode('library');
+
+    const clip = createReadyMediaClip(id);
+    const insertion = clip
+      ? getMediaInsertion(timelineTracks, safeTimelineTime, {
+          duration: getTimelineClipDuration(clip),
+          isAudio: clip.kind === 'audio',
+        })
+      : null;
+
+    // Tệp chưa chèn được (đang xử lý hoặc lỗi) thì chỉ mở xem.
+    if (!clip || !insertion) {
+      dispatch({ type: 'select-media', id });
+      setPreviewControlMode('library');
+      return;
+    }
+
+    dispatch({
+      type: 'add-timeline-clip',
+      clip,
+      target: insertion.target,
+      newTrackId: crypto.randomUUID(),
+    });
+    setSelectedJointClipId(null);
+    setCurrentTimelineTime(insertion.time);
+    showTimelineEdit();
   };
 
   const handleTimelineSeek = (time: number) => {
@@ -1759,6 +1907,10 @@ export function LocalVideoEditor() {
     if (!didDndDragRef.current) {
       setSelectedJointClipId(null);
       dispatch({ type: 'select-timeline-clip', clip });
+
+      if (previewControlMode !== 'timeline') {
+        showTimelineEdit();
+      }
     }
   };
 
@@ -1788,7 +1940,13 @@ export function LocalVideoEditor() {
     mediaDuration: number,
   ) => {
     const nextTimelineDuration = getTimelineTracksDuration(
-      trimTimelineTrackClip(timelineTracks, clipId, edge, requestedSourceTime, mediaDuration),
+      trimTimelineTrackClip(
+        timelineHistory.trimTransactionStart?.tracks ?? timelineTracks,
+        clipId,
+        edge,
+        requestedSourceTime,
+        mediaDuration,
+      ),
     );
 
     dispatch({
@@ -1895,7 +2053,12 @@ export function LocalVideoEditor() {
   };
 
   const handleEditorKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.altKey || isEditableKeyboardTarget(event.target)) {
+    if (
+      event.defaultPrevented ||
+      event.altKey ||
+      isEditableKeyboardTarget(event.target) ||
+      isModalOpen()
+    ) {
       return;
     }
 
@@ -1922,6 +2085,15 @@ export function LocalVideoEditor() {
     } else if (hasPrimaryModifier && key === 'b' && !event.shiftKey) {
       event.preventDefault();
       handleSplitAtPlayhead();
+    } else if (
+      (key === 'arrowleft' || key === 'arrowright') &&
+      !event.shiftKey &&
+      hasTimelineClips
+    ) {
+      // CapCut dùng Ctrl + mũi tên; giữ cả mũi tên không để không đổi thói quen cũ.
+      event.preventDefault();
+      const direction = key === 'arrowleft' ? -1 : 1;
+      handleTimelineSeek(safeTimelineTime + direction * keyboardFrameStepSeconds);
     } else if (hasAnyModifier || !hasTimelineClips) {
       return;
     } else if (key === 'q') {
@@ -1939,15 +2111,11 @@ export function LocalVideoEditor() {
     } else if ((key === 'delete' || key === 'backspace') && selectedJoint?.transition) {
       event.preventDefault();
       handleTransitionChange(selectedJoint.leftClipId, null, false);
-    } else if (key === 'arrowleft' || key === 'arrowright') {
-      event.preventDefault();
-      const direction = key === 'arrowleft' ? -1 : 1;
-      handleTimelineSeek(safeTimelineTime + direction * keyboardFrameStepSeconds);
     }
   });
 
   const handleEditorKeyUp = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key === ' ' && !isEditableKeyboardTarget(event.target)) {
+    if (event.key === ' ' && !isEditableKeyboardTarget(event.target) && !isModalOpen()) {
       event.preventDefault();
     }
   });
@@ -2084,6 +2252,7 @@ export function LocalVideoEditor() {
               firstPlayerRef={firstPreviewPlayerRef}
               isPlaying={isPlaying}
               isTimelineGap={isTimelineGap}
+              isTimelineMode={previewControlMode === 'timeline' && timelinePosition !== null}
               mainTransform={mainClip ? getClipTransform(mainClip) : null}
               media={previewMedia}
               mediaItems={editorState.mediaItems}
@@ -2109,6 +2278,11 @@ export function LocalVideoEditor() {
               onTransformEnd={handlePreviewTransformEnd}
               onTransformCancel={handlePreviewTransformCancel}
               onClearSelection={handleClearSelection}
+              editingTextClipId={editingTextClipId}
+              onSelectClip={handleTimelineClipSelect}
+              onTextEditStart={handleTextEditStart}
+              onTextEditChange={handleTextEditChange}
+              onTextEditFinish={handleTextEditFinish}
             />
             {selectedJoint ? (
               <TransitionProperties

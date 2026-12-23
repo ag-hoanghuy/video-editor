@@ -65,6 +65,7 @@ export interface TimelineZoomRange {
 }
 
 export const minimumTimelineClipDuration = 0.1;
+export const minimumTimelineClipGrabPixels = 16;
 export const minimumClipSpeed = 0.1;
 export const maximumClipSpeed = 10;
 export const maximumTimelinePixelsPerSecond = 240;
@@ -346,6 +347,13 @@ export function getTimelineClipStart(
 
 export function getTimelineClipWidth(clip: TimelineSourceRange, pixelsPerSecond: number): number {
   return getTimelineClipDuration(clip) * pixelsPerSecond;
+}
+
+/*
+ * Clip quá hẹp thì nới vùng nắm ra hai bên cho đủ bề rộng tối thiểu; trả về phần nới mỗi bên (px).
+ */
+export function getTimelineClipGrabInset(clipWidth: number): number {
+  return Math.max(0, (minimumTimelineClipGrabPixels - clipWidth) / 2);
 }
 
 export function getTimelineRulerInterval(pixelsPerSecond: number): number {

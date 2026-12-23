@@ -236,10 +236,10 @@ export function MediaLibrary({
   const title = isAudioFilter ? 'Âm thanh' : 'Phương tiện';
   const hint = isAudioFilter
     ? visibleItems.length > 0
-      ? 'Kéo nhạc xuống dòng thời gian: nhạc nằm trên track âm thanh dưới track chính.'
+      ? 'Bấm để chèn nhạc tại playhead hoặc kéo xuống dòng thời gian: nhạc nằm trên track âm thanh dưới track chính.'
       : 'Dự án này chưa có âm thanh. Tải MP3/WAV/M4A/AAC lên hoặc lấy từ dự án khác.'
     : visibleItems.length > 0
-      ? 'Kéo video, ảnh hoặc nhạc xuống dòng thời gian để dựng.'
+      ? 'Bấm vào tệp để chèn tại playhead, hoặc kéo xuống dòng thời gian.'
       : 'Dự án này chưa có tệp. Tải video MP4/MOV, ảnh JPG/PNG/WebP hoặc âm thanh MP3/WAV/M4A/AAC lên, hoặc lấy từ dự án khác.';
 
   return (

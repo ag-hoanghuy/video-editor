@@ -21,6 +21,8 @@ interface TimelineLayersProps {
   timelineTime: number;
   isPlaying: boolean;
   frame: { width: number; height: number };
+  // Chữ đang gõ trực tiếp do ô nhập vẽ thay.
+  editingClipId: string | null;
 }
 
 // Lớp phủ (video/ảnh ở track trên) và chữ, vẽ chồng lên video track chính theo thứ tự track; nhạc phát bằng thẻ audio ẩn.
@@ -30,6 +32,7 @@ export function TimelineLayers({
   timelineTime,
   isPlaying,
   frame,
+  editingClipId,
 }: TimelineLayersProps) {
   const mediaById = useMemo(
     () => new Map(mediaItems.map((media) => [media.id, media])),
@@ -134,7 +137,7 @@ export function TimelineLayers({
           ) : null;
         }
 
-        if (clip.kind === 'text' && clip.text) {
+        if (clip.kind === 'text' && clip.text && clip.id !== editingClipId) {
           return (
             <div
               key={clip.id}

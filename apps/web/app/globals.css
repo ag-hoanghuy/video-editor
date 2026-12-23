@@ -922,6 +922,42 @@ video:focus-visible,
   white-space: pre-wrap;
 }
 
+/* Gõ chữ trực tiếp trên khung xem trước. */
+.preview-text-editor {
+  z-index: 60;
+  outline: 1.5px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.preview-text-editor-sizer {
+  visibility: hidden;
+}
+
+/* Rộng hơn bản sao 1px mỗi bên để làm tròn số lẻ không đẩy chữ xuống dòng. */
+.preview-text-editor-input {
+  position: absolute;
+  inset: 0 -1px;
+  width: calc(100% + 2px);
+  height: 100%;
+  padding: inherit;
+  overflow: hidden;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  cursor: text;
+  font: inherit;
+  letter-spacing: inherit;
+  overflow-wrap: inherit;
+  paint-order: inherit;
+  resize: none;
+  text-align: inherit;
+  text-decoration: inherit;
+  text-shadow: inherit;
+  text-transform: inherit;
+  white-space: inherit;
+}
+
 .preview-selection {
   position: absolute;
   z-index: 60;
@@ -1067,6 +1103,12 @@ video:focus-visible,
   overflow-y: auto;
   border-left: 1px solid var(--border-subtle);
   background: var(--surface-topbar);
+  scrollbar-gutter: stable;
+}
+
+/* Bảng dài thì cuộn, không ép nút và ô nhập thấp đi. */
+.properties-panel > * {
+  flex-shrink: 0;
 }
 
 .properties-heading {
@@ -1248,18 +1290,22 @@ video:focus-visible,
   min-width: 0;
   padding: 0 18px 15px;
   overflow: auto;
+  /* Giữ sẵn chỗ thanh cuộn dọc: hiện rồi ẩn làm timeline co giãn ngay dưới con trỏ. */
+  scrollbar-gutter: stable;
   scrollbar-color: var(--surface-control) transparent;
   scrollbar-width: thin;
 }
 
 .timeline-scroll-content {
   position: relative;
+  /* Thứ tự lớp bên trong: đường playhead 7 < tay kéo clip 8 < thước 9 < mũi tên playhead 10. */
+  isolation: isolate;
   min-width: 100%;
 }
 
 .timeline-ruler {
   position: sticky;
-  z-index: 6;
+  z-index: 9;
   top: 0;
   height: 34px;
   background-image: repeating-linear-gradient(
@@ -1343,8 +1389,33 @@ video:focus-visible,
   cursor: grabbing;
 }
 
+/* Không tạo lớp riêng để tay kéo nổi trên đường playhead còn thân clip vẫn nằm dưới. */
 .timeline-clip-selected-container {
+  z-index: auto;
+}
+
+.timeline-clip-selected-container .timeline-clip-visual {
   z-index: 3;
+}
+
+.timeline-clip-narrow:not(.timeline-clip-selected-container) {
+  z-index: 2;
+}
+
+/* Clip quá hẹp: vùng nắm trong suốt rộng tối thiểu 16px để vẫn dời được. */
+.timeline-clip-grab-area {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  right: calc(var(--clip-grab-inset) * -1);
+  bottom: 0;
+  left: calc(var(--clip-grab-inset) * -1);
+}
+
+.timeline-clip-selected-container .timeline-clip-grab-area {
+  z-index: 8;
+  border: solid #ffffff;
+  border-width: 2px 0;
 }
 
 .timeline-clip-dragging {
@@ -1411,12 +1482,14 @@ video:focus-visible,
 
 .timeline-clip-selected {
   border: 2px solid #ffffff;
+  border-radius: 0;
   box-shadow: 0 0 0 1px rgb(0 0 0 / 45%);
 }
 
+/* Tay kéo nằm ngoài mép clip như CapCut: cả thân clip dành cho việc dời. */
 .timeline-trim-handle {
   position: absolute;
-  z-index: 4;
+  z-index: 8;
   top: 0;
   bottom: 0;
   width: 9px;
@@ -1442,12 +1515,12 @@ video:focus-visible,
 }
 
 .timeline-trim-handle-start {
-  left: 0;
+  left: calc(-9px - var(--clip-grab-inset));
   border-radius: 4px 0 0 4px;
 }
 
 .timeline-trim-handle-end {
-  right: 0;
+  right: calc(-9px - var(--clip-grab-inset));
   border-radius: 0 4px 4px 0;
 }
 
@@ -1553,7 +1626,6 @@ video:focus-visible,
 
 .timeline-playhead {
   position: absolute;
-  z-index: 7;
   top: 3px;
   bottom: 0;
   width: 0;
@@ -1562,7 +1634,7 @@ video:focus-visible,
 
 .timeline-playhead-handle {
   position: absolute;
-  z-index: 1;
+  z-index: 10;
   top: -3px;
   left: 0;
   width: 24px;
@@ -1606,33 +1678,30 @@ video:focus-visible,
 
 .timeline-playhead-line {
   position: absolute;
+  z-index: 10;
   top: 18px;
   bottom: 0;
   left: -0.5px;
   width: 1px;
   background: #ffffff;
   box-shadow: 0 0 2px rgb(0 0 0 / 60%);
+}
+
+/* Vùng bấm rộng hơn nét 1px để bấm vào chỗ nào trên đường dọc cũng kéo được. */
+.timeline-playhead-hit-area {
+  position: absolute;
+  z-index: 7;
+  top: 18px;
+  bottom: 0;
+  left: -4.5px;
+  width: 9px;
   cursor: var(--playhead-cursor);
   pointer-events: auto;
   touch-action: none;
 }
 
-/* Vùng bấm rộng hơn nét 1px để bấm vào chỗ nào trên đường dọc cũng kéo được. */
-.timeline-playhead-line::before {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -4px;
-  width: 9px;
-  content: '';
-}
-
 .timeline-playhead-scrubbing .timeline-playhead-handle::after {
   background: #ffffff;
-}
-
-.timeline-playhead-scrubbing .timeline-playhead-line {
-  cursor: var(--playhead-cursor);
 }
 
 .timeline-playhead-scrubbing .timeline-playhead-handle {
@@ -1840,16 +1909,25 @@ video:focus-visible,
   color: #ffffff;
 }
 
-/* Mục Âm thanh trên bảng thuộc tính (clip video và clip nhạc). */
+/* Nhóm Hình, Âm thanh, Tốc độ trên bảng thuộc tính. */
 .properties-section {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
 }
 
-.properties-section .panel-kicker {
-  padding-top: 14px;
-  border-top: 1px solid var(--border-subtle);
+.properties-section-heading {
+  display: flex;
+  min-height: 24px;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+}
+
+.properties-section-heading strong {
+  font-weight: 600;
 }
 
 .properties-number.ant-input-number-affix-wrapper {
@@ -1962,21 +2040,20 @@ video:focus-visible,
   outline-offset: 2px;
 }
 
-/* Xoay trên bảng thuộc tính: thanh trượt cạnh ô số độ. */
+/* Thanh trượt cạnh ô số: mọi ô cùng cỡ để thẳng một cột. */
 .properties-inline {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .properties-inline-slider {
   min-width: 0;
-  flex: 1 1 auto;
 }
 
-.properties-number.properties-number-compact {
-  width: 92px;
-  flex: 0 0 auto;
+.properties-number .ant-input-number-suffix {
+  color: var(--text-tertiary);
 }
 
 /* Chuyển cảnh: lưới hiệu ứng ở bảng trái. */

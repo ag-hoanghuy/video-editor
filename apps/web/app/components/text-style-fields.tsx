@@ -29,6 +29,8 @@ import type { TimelineTextStyle } from '../lib/timeline';
 interface TextStyleFieldsProps {
   text: TimelineTextStyle;
   onChange: (changes: Partial<TimelineTextStyle>) => void;
+  onContentChange: (content: string) => void;
+  onContentEditEnd: () => void;
 }
 
 const defaultFontValue = 'default';
@@ -50,7 +52,12 @@ function formatLineHeight(value: number): string {
 }
 
 // Phần chữ của bảng thuộc tính theo bố cục CapCut web: phông chữ, định dạng, màu, kiểu cài sẵn.
-export function TextStyleFields({ text, onChange }: TextStyleFieldsProps) {
+export function TextStyleFields({
+  text,
+  onChange,
+  onContentChange,
+  onContentEditEnd,
+}: TextStyleFieldsProps) {
   const align = text.align ?? 'center';
   const AlignIcon = alignOptions.find((option) => option.key === align)?.icon ?? AlignCenter;
   const lineHeight = text.lineHeight ?? defaultTextLineHeight;
@@ -106,7 +113,8 @@ export function TextStyleFields({ text, onChange }: TextStyleFieldsProps) {
           autoSize={{ minRows: 3, maxRows: 8 }}
           maxLength={500}
           value={text.content}
-          onChange={(event) => onChange({ content: event.currentTarget.value })}
+          onChange={(event) => onContentChange(event.currentTarget.value)}
+          onBlur={onContentEditEnd}
         />
       </label>
 
