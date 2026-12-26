@@ -1,4 +1,4 @@
-import { getTimelineClipDuration, snapTimelineTime } from './timeline';
+import { getTimelineClipDuration, snapTimelineTime, type TimelineClip } from './timeline';
 import {
   canPlaceTimelineClip,
   isAudioTimelineTrack,
@@ -86,12 +86,11 @@ function findLane(
 export function getMainTrackInsertion(
   track: TimelineTrack,
   pointerTime: number,
-  ignoredClipId: string | null = null,
 ): { index: number; time: number } {
   let index = 0;
   let time = 0;
 
-  for (const clip of track.clips.filter((item) => item.id !== ignoredClipId)) {
+  for (const clip of track.clips) {
     const duration = getTimelineClipDuration(clip);
 
     if (time + duration / 2 > pointerTime) {
@@ -100,6 +99,39 @@ export function getMainTrackInsertion(
 
     index += 1;
     time += duration;
+  }
+
+  return { index, time };
+}
+
+// Đổi thứ tự trong track chính: tính theo mép clip đang kéo chứ không theo con trỏ, để nắm gần
+// đầu hay cuối clip rồi nhích nhẹ cũng không nhảy chỗ. Chỉ qua clip bên cạnh khi mép vượt nửa clip đó.
+function getMainTrackReorder(
+  track: TimelineTrack,
+  draggedClip: TimelineClip,
+  draggedStart: number,
+): { index: number; time: number } {
+  const draggedEnd = draggedStart + getTimelineClipDuration(draggedClip);
+  let index = 0;
+  let time = 0;
+
+  for (const clip of track.clips) {
+    if (clip.id === draggedClip.id) {
+      continue;
+    }
+
+    const duration = getTimelineClipDuration(clip);
+    const middle = clip.start + duration / 2;
+    const isBeforeDragged =
+      clip.start < draggedClip.start ? middle <= draggedStart : middle < draggedEnd;
+
+    if (!isBeforeDragged) {
+      break;
+    }
+
+    index += 1;
+    // Clip gốc vẫn hiện tại chỗ cũ khi kéo, nên vạch chèn nằm ở mép clip đang thấy trên màn hình.
+    time = clip.start + duration;
   }
 
   return { index, time };
@@ -169,8 +201,12 @@ export function resolveTimelineDrop(
   }
 
   if (trackIndex === 0) {
-    // Track chính chèn theo thứ tự: tính trên các clip còn lại sau khi nhấc clip đang kéo ra.
-    return { kind: 'main', ...getMainTrackInsertion(track, options.pointerTime, subject.clipId) };
+    const draggedClip = track.clips.find((clip) => clip.id === subject.clipId);
+    const insertion = draggedClip
+      ? getMainTrackReorder(track, draggedClip, options.pointerTime - subject.grabOffset)
+      : getMainTrackInsertion(track, options.pointerTime);
+
+    return { kind: 'main', ...insertion };
   }
 
   const placedStart = Math.max(0, start);

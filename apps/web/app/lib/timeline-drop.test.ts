@@ -49,15 +49,50 @@ describe('resolveTimelineDrop', () => {
     ).toEqual({ kind: 'main', index: 1, time: 10 });
   });
 
-  it('kéo clip trong track chính thì bỏ chính nó ra khi tính chỗ chèn', () => {
+  // a: 0–10, b: 10–16, d: 16–18.
+  const reorderTracks: TimelineTrack[] = [
+    { ...tracks[0]!, clips: [clip('a', 0, 10), clip('b', 10, 6), clip('d', 16, 2)] },
+  ];
+  const reorder = (clipId: string, grabOffset: number, shift: number) => {
+    const dragged = reorderTracks[0]!.clips.find((item) => item.id === clipId)!;
+    return resolveTimelineDrop({
+      ...base,
+      tracks: reorderTracks,
+      pointerTime: dragged.start + grabOffset + shift,
+      pointerY: 120,
+      subject: { clipId, duration: dragged.trimEnd, grabOffset, isAudio: false },
+    });
+  };
+
+  it('nhích nhẹ clip trong track chính thì giữ nguyên chỗ, dù nắm ở đầu, giữa hay cuối clip', () => {
+    for (const grabOffset of [0.5, 5, 9.5]) {
+      expect(reorder('a', grabOffset, -2)).toEqual({ kind: 'main', index: 0, time: 0 });
+      expect(reorder('a', grabOffset, 2)).toEqual({ kind: 'main', index: 0, time: 0 });
+    }
+    for (const grabOffset of [0.5, 3, 5.5]) {
+      expect(reorder('b', grabOffset, -2)).toEqual({ kind: 'main', index: 1, time: 10 });
+      expect(reorder('b', grabOffset, 0.5)).toEqual({ kind: 'main', index: 1, time: 10 });
+    }
+  });
+
+  it('mép clip vượt nửa clip bên cạnh thì đổi chỗ, không phụ thuộc điểm nắm', () => {
+    for (const grabOffset of [0.5, 5.5]) {
+      expect(reorder('a', grabOffset, 4)).toEqual({ kind: 'main', index: 1, time: 16 });
+      expect(reorder('a', grabOffset, 8)).toEqual({ kind: 'main', index: 2, time: 18 });
+      expect(reorder('b', grabOffset, -6)).toEqual({ kind: 'main', index: 0, time: 0 });
+      expect(reorder('b', grabOffset, 2)).toEqual({ kind: 'main', index: 2, time: 18 });
+    }
+  });
+
+  it('clip từ track phủ thả xuống track chính vẫn chèn theo con trỏ', () => {
     expect(
       resolveTimelineDrop({
         ...base,
-        pointerTime: 5,
+        pointerTime: 6,
         pointerY: 120,
-        subject: { clipId: 'a', duration: 10, grabOffset: 5, isAudio: false },
+        subject: { clipId: 'c', duration: 3, grabOffset: 2, isAudio: false },
       }),
-    ).toEqual({ kind: 'main', index: 1, time: 6 });
+    ).toEqual({ kind: 'main', index: 1, time: 10 });
   });
 
   it('kéo sang track khác thì clip theo đúng con trỏ, không hút về thời điểm cũ', () => {
