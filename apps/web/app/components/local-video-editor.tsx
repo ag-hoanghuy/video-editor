@@ -2380,7 +2380,9 @@ export function LocalVideoEditor() {
         <DragOverlay adjustScale={false}>
           <EditorDragOverlay
             dragData={activeDragData}
+            filmstripManager={filmstripFrameManager}
             mediaItems={editorState.mediaItems}
+            selectedClipId={selectedClipId}
             timelineClips={getAllTimelineClips(timelineTracks)}
           />
         </DragOverlay>

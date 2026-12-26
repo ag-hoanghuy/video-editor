@@ -1,7 +1,6 @@
 import { useDraggable } from '@dnd-kit/core';
-import { Music } from 'lucide-react';
 import type { CSSProperties } from 'react';
-import { TimelineFilmstrip } from './timeline-filmstrip';
+import { TimelineClipVisual } from './timeline-clip-visual';
 import { TimelineTrimHandle } from './timeline-trim-handle';
 import { getTimelineClipDndId, type EditorDragData } from '../lib/editor-dnd';
 import type { FilmstripFrameManager } from '../lib/filmstrip-frame-manager';
@@ -9,7 +8,6 @@ import { formatMediaDuration, type LocalMediaItem } from '../lib/local-media';
 import {
   getTimelineClipDuration,
   getTimelineClipGrabInset,
-  getTimelineClipSpeed,
   getTimelineClipWidth,
   type TimelineClip,
   type TimelineTrimEdge,
@@ -58,7 +56,6 @@ export function TimelineTrackClip({
   });
   const clipWidth = getTimelineClipWidth(clip, pixelsPerSecond);
   const durationLabel = formatMediaDuration(getTimelineClipDuration(clip));
-  const speed = getTimelineClipSpeed(clip);
   const name = media?.name ?? clip.text?.content ?? '';
   // Clip giữ nguyên chỗ (mờ đi) khi kéo; vị trí thả mới được vẽ bằng khung xem trước trên track đích.
   const grabInset = getTimelineClipGrabInset(clipWidth);
@@ -89,27 +86,14 @@ export function TimelineTrackClip({
       {...attributes}
       {...listeners}
     >
-      <div className={`timeline-clip-visual${isSelected ? ' timeline-clip-selected' : ''}`}>
-        {media && clip.kind !== 'audio' ? (
-          <TimelineFilmstrip
-            clip={clip}
-            clipWidth={clipWidth}
-            media={media}
-            manager={filmstripManager}
-            scrollRoot={scrollRoot}
-          />
-        ) : null}
-        <div className="timeline-clip-copy">
-          {clip.kind === 'audio' ? <Music size={12} aria-hidden="true" /> : null}
-          <strong>{name}</strong>
-          <span>{durationLabel}</span>
-          {speed !== 1 ? (
-            <span className="timeline-clip-speed">
-              {speed.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}×
-            </span>
-          ) : null}
-        </div>
-      </div>
+      <TimelineClipVisual
+        clip={clip}
+        clipWidth={clipWidth}
+        media={media}
+        filmstripManager={filmstripManager}
+        isSelected={isSelected}
+        scrollRoot={scrollRoot}
+      />
       {grabInset > 0 ? <span className="timeline-clip-grab-area" aria-hidden="true" /> : null}
       <TimelineTrimHandle edge="start" {...trimHandleProps} />
       <TimelineTrimHandle edge="end" {...trimHandleProps} />

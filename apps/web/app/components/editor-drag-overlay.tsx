@@ -1,50 +1,88 @@
-import { formatMediaDuration, type LocalMediaItem } from '../lib/local-media';
-import { getTimelineClipDuration, type TimelineClip } from '../lib/timeline';
+import { useDndContext } from '@dnd-kit/core';
+import { TimelineClipVisual } from './timeline-clip-visual';
 import type { EditorDragData } from '../lib/editor-dnd';
+import type { FilmstripFrameManager } from '../lib/filmstrip-frame-manager';
+import { formatMediaDuration, type LocalMediaItem } from '../lib/local-media';
+import type { TimelineClip } from '../lib/timeline';
 
 interface EditorDragOverlayProps {
   dragData: EditorDragData | null;
+  filmstripManager: FilmstripFrameManager;
   mediaItems: LocalMediaItem[];
+  selectedClipId: string | null;
   timelineClips: TimelineClip[];
 }
 
-function OverlayThumbnail({ media }: { media: LocalMediaItem | null }) {
+// Như CapCut: kéo clip trên timeline thì chính clip đi theo chuột; DragOverlay đã đặt khung bằng clip gốc.
+function TimelineClipDragOverlay({
+  clip,
+  filmstripManager,
+  isSelected,
+  media,
+}: {
+  clip: TimelineClip;
+  filmstripManager: FilmstripFrameManager;
+  isSelected: boolean;
+  media: LocalMediaItem | null;
+}) {
+  const { activeNodeRect } = useDndContext();
+
   return (
-    <span
-      className={`drag-overlay-thumbnail${media ? '' : ' drag-overlay-thumbnail-text'}`}
-      style={media?.thumbnailUrl ? { backgroundImage: `url(${media.thumbnailUrl})` } : undefined}
-      aria-hidden="true"
+    <div
+      className={`timeline-clip-drag-overlay${media ? '' : ' timeline-clip-text'}${clip.kind === 'audio' ? ' timeline-clip-audio' : ''}`}
     >
-      {media ? null : 'T'}
-    </span>
+      <TimelineClipVisual
+        clip={clip}
+        clipWidth={activeNodeRect?.width ?? 0}
+        media={media}
+        filmstripManager={filmstripManager}
+        isSelected={isSelected}
+        scrollRoot={null}
+      />
+    </div>
   );
 }
 
-export function EditorDragOverlay({ dragData, mediaItems, timelineClips }: EditorDragOverlayProps) {
+export function EditorDragOverlay({
+  dragData,
+  filmstripManager,
+  mediaItems,
+  selectedClipId,
+  timelineClips,
+}: EditorDragOverlayProps) {
   if (!dragData) {
     return null;
   }
 
-  const timelineClip =
-    dragData.type === 'timeline-clip'
-      ? timelineClips.find((clip) => clip.id === dragData.clipId)
-      : null;
-  const mediaId = dragData.type === 'media' ? dragData.mediaId : timelineClip?.mediaId;
-  const media = mediaItems.find((item) => item.id === mediaId) ?? null;
-  const name = media?.name ?? timelineClip?.text?.content;
+  if (dragData.type === 'timeline-clip') {
+    const clip = timelineClips.find((item) => item.id === dragData.clipId);
 
-  if (name === undefined) {
+    return clip ? (
+      <TimelineClipDragOverlay
+        clip={clip}
+        filmstripManager={filmstripManager}
+        isSelected={clip.id === selectedClipId}
+        media={mediaItems.find((item) => item.id === clip.mediaId) ?? null}
+      />
+    ) : null;
+  }
+
+  const media = mediaItems.find((item) => item.id === dragData.mediaId);
+
+  if (!media) {
     return null;
   }
 
-  const duration = timelineClip ? getTimelineClipDuration(timelineClip) : (media?.duration ?? null);
-
   return (
-    <div className={`editor-drag-overlay editor-drag-overlay-${dragData.type}`}>
-      <OverlayThumbnail media={media} />
+    <div className="editor-drag-overlay">
+      <span
+        className="drag-overlay-thumbnail"
+        style={media.thumbnailUrl ? { backgroundImage: `url(${media.thumbnailUrl})` } : undefined}
+        aria-hidden="true"
+      />
       <span className="drag-overlay-copy">
-        <strong>{name}</strong>
-        <span>{formatMediaDuration(duration)}</span>
+        <strong>{media.name}</strong>
+        <span>{formatMediaDuration(media.duration)}</span>
       </span>
     </div>
   );
